@@ -1,0 +1,3 @@
+# Copy this file to qtcreator.local.pri (gitignored) and adjust if needed.
+# Plugin Development package of Qt Creator, not a source checkout.
+QTC_INSTALL = C:/Qt/Tools/QtCreator

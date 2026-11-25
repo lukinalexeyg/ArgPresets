@@ -1,0 +1,40 @@
+add_qtc_plugin(ArgPresets
+  SKIP_PCH
+  SKIP_TRANSLATION
+  PLUGIN_CLASS ArgPresetsPlugin
+  PLUGIN_DEPENDS
+    QtCreator::Core
+    QtCreator::ProjectExplorer
+  DEPENDS
+    Qt::Widgets
+    QtCreator::ExtensionSystem
+    QtCreator::Utils
+    Qt6::TaskTree
+  SOURCES
+    argpresetsactions.cpp
+    argpresetsactions.h
+    argpresetsaspect.cpp
+    argpresetsaspect.h
+    argpresetsconstants.h
+    argpresetsdialogs.cpp
+    argpresetsdialogs.h
+    argpresetslocatorfilter.cpp
+    argpresetslocatorfilter.h
+    argpresetsplugin.cpp
+    argpresetsplugin.h
+    preset.h
+    presetcontroller.cpp
+    presetcontroller.h
+    presetpersist.cpp
+    presetpersist.h
+    presetstore.cpp
+    presetstore.h
+    templateengine.cpp
+    templateengine.h
+    templateflowdialog.cpp
+    templateflowdialog.h
+    targetselectorlayout.cpp
+    targetselectorlayout.h
+    targetselectorpresets.cpp
+    targetselectorpresets.h
+)

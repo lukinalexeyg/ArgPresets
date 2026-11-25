@@ -1,0 +1,70 @@
+# Local machine paths for qmake (copy from qtcreator.local.pri.example)
+qmake/qtcreator.local.pri
+
+# Fetched Qt TaskTree sources (headers used when the Qt kit has no TaskTree)
+third_party/qttasktree/
+
+# Build trees
+/build/
+/build-*/
+/out/
+/cmake-build-*/
+/.cmake/
+
+# Qt Creator / qmake user files
+*.user
+*.user.*
+CMakeLists.txt.user
+.qtc_clangd/
+compile_commands.json
+
+# qmake leftovers
+Makefile
+Makefile.*
+object_script.*
+*.Debug
+*.Release
+debug/
+release/
+.moc/
+.obj/
+.rcc/
+.uic/
+ui_*.h
+
+# MSVC / CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+*.vcxproj
+*.vcxproj.filters
+*.sln
+*.suo
+*.sdf
+*.opensdf
+*.VC.db
+*.VC.opendb
+Win32/
+x64/
+*.dir/
+
+# Registry JSON generated from a GitHub release (hashes are not known until then)
+/packaging/out/
+
+__pycache__/
+*.pyc
+
+# Compiled plugin artifacts in the source tree
+*.dll
+*.dll.manifest
+*.exp
+*.ilk
+*.lib
+*.pdb
+*.obj
+*.o
+*.so
+*.so.*
+*.dylib
+*.a

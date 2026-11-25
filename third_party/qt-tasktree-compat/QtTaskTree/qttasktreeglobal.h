@@ -1,0 +1,1 @@
+#include "../../qttasktree/src/tasktree/qttasktreeglobal.h"
