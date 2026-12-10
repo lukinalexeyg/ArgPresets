@@ -1,7 +1,9 @@
 #include "presetstore.h"
 
 #include "argpresetsconstants.h"
-#include "presetpersist.h"
+#include "presetsbackend.h"
+#include "projectpresets.h"
+#include "templatestore.h"
 
 #include <coreplugin/icore.h>
 
@@ -11,12 +13,7 @@
 #include <utils/qtcsettings.h>
 #include <utils/store.h>
 
-#include <QCollator>
-#include <QJsonDocument>
-#include <QJsonParseError>
 #include <QVariant>
-
-#include <algorithm>
 
 using namespace Core;
 using namespace ProjectExplorer;
@@ -24,11 +21,7 @@ using namespace Utils;
 
 namespace ArgPresets::Internal {
 
-Q_LOGGING_CATEGORY(argPresetsLog, "qtc.argpresets", QtWarningMsg)
-
 PresetStore *PresetStore::s_instance = nullptr;
-
-static const char kTemplatesJsonCorruptKey[] = "TemplatesJson.corrupt";
 
 // Flatten Qt Creator Store values so JSON persist helpers can read older .user files.
 static QVariant storeAwarePayload(const QVariant &raw)
@@ -50,6 +43,112 @@ static QVariant storeAwarePayload(const QVariant &raw)
     return raw;
 }
 
+// Presets of one project in Project::namedSettings (written to the .user file).
+class ProjectPresetsBackend final : public PresetsBackend
+{
+public:
+    explicit ProjectPresetsBackend(Project *project)
+        : m_project(project)
+    {}
+
+    QVariant load() override
+    {
+        if (!m_project)
+            return {};
+        return storeAwarePayload(m_project->namedSettings(Constants::PROJECT_SETTINGS_KEY));
+    }
+
+    void save(const QString &json, bool writeUserFile) override
+    {
+        if (!m_project)
+            return;
+        m_project->setNamedSettings(Constants::PROJECT_SETTINGS_KEY, json);
+        if (writeUserFile)
+            m_project->saveSettings();
+    }
+
+private:
+    QPointer<Project> m_project;
+};
+
+// Global templates in ICore::settings(), group ArgPresets.
+class QtcTemplateSettings final : public TemplateSettings
+{
+public:
+    QVariant value(const QString &key) const override
+    {
+        QVariant result;
+        withGroup([&](QtcSettings *s) { result = storeAwarePayload(s->value(keyFromString(key))); });
+        return result;
+    }
+
+    void setValue(const QString &key, const QVariant &value) override
+    {
+        withGroup([&](QtcSettings *s) { s->setValue(keyFromString(key), value); });
+    }
+
+    bool contains(const QString &key) const override
+    {
+        bool result = false;
+        withGroup([&](QtcSettings *s) { result = s->contains(keyFromString(key)); });
+        return result;
+    }
+
+    void remove(const QString &key) override
+    {
+        withGroup([&](QtcSettings *s) { s->remove(keyFromString(key)); });
+    }
+
+    QVariantList readArray(const QString &key) const override
+    {
+        QVariantList result;
+        withGroup([&](QtcSettings *s) {
+            const int n = s->beginReadArray(key);
+            for (int i = 0; i < n; ++i) {
+                s->setArrayIndex(i);
+                QVariantMap map;
+                map.insert(QStringLiteral("id"), s->value("id"));
+                map.insert(QStringLiteral("name"), s->value("name"));
+                map.insert(QStringLiteral("pattern"), s->value("pattern"));
+                result.append(map);
+            }
+            s->endArray();
+        });
+        return result;
+    }
+
+    void sync() override
+    {
+        if (QtcSettings *settings = ICore::settings())
+            settings->sync();
+    }
+
+private:
+    template<typename Function>
+    static void withGroup(const Function &function)
+    {
+        if (QtcSettings *settings = ICore::settings())
+            settings->withGroup(Constants::SETTINGS_GROUP, function);
+    }
+};
+
+struct PresetStore::Entry
+{
+    ProjectPresetsBackend backend;
+    ProjectPresets *presets = nullptr;
+
+    explicit Entry(Project *project)
+        : backend(project)
+    {}
+    ~Entry() { delete presets; }
+};
+
+static QtcTemplateSettings *templateSettings()
+{
+    static QtcTemplateSettings settings;
+    return &settings;
+}
+
 void PresetStore::create(QObject *parent)
 {
     Q_ASSERT(!s_instance);
@@ -63,9 +162,8 @@ PresetStore *PresetStore::instance()
 
 PresetStore::PresetStore(QObject *parent)
     : QObject(parent)
+    , m_templates(new TemplateStore(templateSettings(), this))
 {
-    loadTemplates();
-
     connect(ProjectManager::instance(), &ProjectManager::startupProjectChanged,
             this, [this](Project *project) { setStartupProject(project); });
     connect(ProjectManager::instance(), &ProjectManager::aboutToRemoveProject,
@@ -89,204 +187,32 @@ Project *PresetStore::startupProject() const
     return m_startupProject;
 }
 
-QList<Preset> PresetStore::presets(Project *project)
-{
-    const ProjectState *s = state(project);
-    return s ? s->presets : QList<Preset>{};
-}
-
-QList<Preset> PresetStore::presetsSortedByName(Project *project)
-{
-    QList<Preset> result = presets(project);
-    QCollator collator;
-    collator.setCaseSensitivity(Qt::CaseInsensitive);
-    std::sort(result.begin(), result.end(), [&collator](const Preset &a, const Preset &b) {
-        return collator.compare(a.name, b.name) < 0;
-    });
-    return result;
-}
-
-Preset PresetStore::presetById(Project *project, const QString &id)
-{
-    const ProjectState *s = state(project);
-    const int index = presetIndexById(project, id);
-    return s && index >= 0 ? s->presets.at(index) : Preset{};
-}
-
-int PresetStore::presetIndexById(Project *project, const QString &id)
-{
-    const ProjectState *s = state(project);
-    if (!s || id.isEmpty())
-        return -1;
-    for (int i = 0; i < s->presets.size(); ++i) {
-        if (s->presets.at(i).id == id)
-            return i;
-    }
-    return -1;
-}
-
-bool PresetStore::isPresetNameTaken(Project *project, const QString &name, const QString &exceptId)
-{
-    const ProjectState *s = state(project);
-    return s && isNameTaken(name, exceptId, s->presets);
-}
-
-QString PresetStore::uniquePresetName(Project *project, const QString &desiredName)
-{
-    const ProjectState *s = state(project);
-    return uniqueItemName(desiredName, s ? s->presets : QList<Preset>{});
-}
-
-QString PresetStore::addPreset(Project *project, const QString &name, const QString &arguments)
-{
-    ProjectState *s = state(project);
-    if (!s || name.trimmed().isEmpty() || isNameTaken(name, {}, s->presets))
-        return {};
-
-    Preset preset;
-    preset.id = newItemId();
-    preset.name = name.trimmed();
-    preset.arguments = arguments;
-    s->presets.append(preset);
-    saveToProject(project, true);
-    emit presetsChanged(project);
-    return preset.id;
-}
-
-int PresetStore::mergeImportedPresets(Project *project, const QList<Preset> &incoming)
-{
-    ProjectState *s = state(project);
-    if (!s || incoming.isEmpty())
-        return 0;
-
-    const QList<Preset> added = presetsPreparedForImport(s->presets, incoming);
-    if (added.isEmpty())
-        return 0;
-
-    s->presets += added;
-    saveToProject(project, true);
-    emit presetsChanged(project);
-    return added.size();
-}
-
-bool PresetStore::updatePreset(Project *project,
-                               const QString &id,
-                               const QString &name,
-                               const QString &arguments)
-{
-    ProjectState *s = state(project);
-    const int index = presetIndexById(project, id);
-    if (!s || index < 0 || name.trimmed().isEmpty() || isNameTaken(name, id, s->presets))
-        return false;
-    s->presets[index].name = name.trimmed();
-    s->presets[index].arguments = arguments;
-    saveToProject(project, true);
-    emit presetsChanged(project);
-    return true;
-}
-
-bool PresetStore::removePreset(Project *project, const QString &id)
-{
-    ProjectState *s = state(project);
-    const int index = presetIndexById(project, id);
-    if (!s || index < 0)
-        return false;
-    s->presets.removeAt(index);
-    saveToProject(project, true);
-    emit presetsChanged(project);
-    return true;
-}
-
-ArgTemplate PresetStore::templateById(const QString &id) const
-{
-    for (const ArgTemplate &templ : m_templates) {
-        if (templ.id == id)
-            return templ;
-    }
-    return {};
-}
-
-bool PresetStore::isTemplateNameTaken(const QString &name, const QString &exceptId) const
-{
-    return isNameTaken(name, exceptId, m_templates);
-}
-
-QString PresetStore::addTemplate(const QString &name, const QString &pattern)
-{
-    if (name.trimmed().isEmpty() || pattern.trimmed().isEmpty() || isTemplateNameTaken(name))
-        return {};
-    ArgTemplate templ;
-    templ.id = newItemId();
-    templ.name = name.trimmed();
-    templ.pattern = pattern;
-    m_templates.append(templ);
-    saveTemplates();
-    emit templatesChanged();
-    return templ.id;
-}
-
-bool PresetStore::updateTemplate(const QString &id, const QString &name, const QString &pattern)
-{
-    if (name.trimmed().isEmpty() || pattern.trimmed().isEmpty() || isTemplateNameTaken(name, id))
-        return false;
-    for (ArgTemplate &templ : m_templates) {
-        if (templ.id == id) {
-            templ.name = name.trimmed();
-            templ.pattern = pattern;
-            saveTemplates();
-            emit templatesChanged();
-            return true;
-        }
-    }
-    return false;
-}
-
-bool PresetStore::removeTemplate(const QString &id)
-{
-    for (int i = 0; i < m_templates.size(); ++i) {
-        if (m_templates.at(i).id == id) {
-            m_templates.removeAt(i);
-            saveTemplates();
-            emit templatesChanged();
-            return true;
-        }
-    }
-    return false;
-}
-
-void PresetStore::saveAll()
-{
-    const QList<Project *> projects = m_states.keys();
-    for (Project *project : projects)
-        saveToProject(project, true);
-    saveTemplates();
-}
-
-PresetStore::ProjectState *PresetStore::state(Project *project)
+ProjectPresets *PresetStore::presetsFor(Project *project)
 {
     if (!project)
         return nullptr;
 
-    auto it = m_states.find(project);
-    if (it != m_states.end())
-        return &it.value();
+    const auto it = m_entries.constFind(project);
+    if (it != m_entries.constEnd())
+        return (*it)->presets;
 
-    it = m_states.insert(project, ProjectState{});
-    loadFromProject(project, &it.value());
+    auto entry = std::make_shared<Entry>(project);
+    entry->presets = new ProjectPresets(&entry->backend, this);
+    ProjectPresets *presets = entry->presets;
+    m_entries.insert(project, entry);
 
-    connect(project, &Project::aboutToSaveSettings, this, [this, project] {
-        saveToProject(project, false);
-    });
-    connect(project, &Project::settingsLoaded, this, [this, project] {
-        auto found = m_states.find(project);
-        if (found == m_states.end() || found->saving)
-            return;
-        loadFromProject(project, &found.value());
-        emit presetsChanged(project);
-    });
-    connect(project, &QObject::destroyed, this, [this, project] { m_states.remove(project); });
+    connect(project, &Project::aboutToSaveSettings, presets, [presets] { presets->save(false); });
+    connect(project, &Project::settingsLoaded, presets, [presets] { presets->reload(); });
+    connect(project, &QObject::destroyed, this, [this, project] { m_entries.remove(project); });
 
-    return &it.value();
+    return presets;
+}
+
+void PresetStore::saveAll()
+{
+    for (const auto &entry : std::as_const(m_entries))
+        entry->presets->save(true);
+    m_templates->save();
 }
 
 void PresetStore::setStartupProject(Project *project)
@@ -299,101 +225,14 @@ void PresetStore::setStartupProject(Project *project)
 
 void PresetStore::dropProject(Project *project)
 {
-    if (!m_states.contains(project))
+    const auto it = m_entries.constFind(project);
+    if (it == m_entries.constEnd())
         return;
-    saveToProject(project, true);
+    const std::shared_ptr<Entry> entry = *it;
+    entry->presets->save(true);
+    disconnect(project, nullptr, entry->presets, nullptr);
     disconnect(project, nullptr, this, nullptr);
-    m_states.remove(project);
-}
-
-void PresetStore::loadFromProject(Project *project, ProjectState *state)
-{
-    state->presets = presetsFromNamedSettings(
-        storeAwarePayload(project->namedSettings(Constants::PROJECT_SETTINGS_KEY)));
-}
-
-void PresetStore::saveToProject(Project *project, bool writeUserFile)
-{
-    auto it = m_states.find(project);
-    if (it == m_states.end() || it->saving)
-        return;
-
-    project->setNamedSettings(Constants::PROJECT_SETTINGS_KEY, presetsToJsonString(it->presets));
-
-    if (!writeUserFile)
-        return;
-
-    it->saving = true;
-    project->saveSettings();
-    it = m_states.find(project);
-    if (it != m_states.end())
-        it->saving = false;
-}
-
-void PresetStore::loadTemplates()
-{
-    m_templates.clear();
-    m_corruptTemplatesJson.clear();
-    QtcSettings *settings = ICore::settings();
-    if (!settings)
-        return;
-
-    settings->withGroup(Constants::SETTINGS_GROUP, [this](QtcSettings *s) {
-        const QString json = s->value(Constants::SETTINGS_TEMPLATES_JSON).toString();
-        if (!json.isEmpty()) {
-            QJsonParseError parseError;
-            const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8(), &parseError);
-            if (parseError.error != QJsonParseError::NoError || !doc.isArray()) {
-                // Keep the raw value; saveTemplates() backs it up before overwriting.
-                m_corruptTemplatesJson = json;
-                qCWarning(argPresetsLog)
-                    << "Templates JSON could not be parsed and will be backed up on the next save:"
-                    << parseError.errorString();
-            } else {
-                m_templates = templatesFromJsonString(json);
-                if (!m_templates.isEmpty() || json.trimmed() == QLatin1String("[]"))
-                    return;
-            }
-        }
-
-        if (m_templates.isEmpty()) {
-            const int n = s->beginReadArray(QLatin1String(Constants::SETTINGS_TEMPLATES));
-            for (int i = 0; i < n; ++i) {
-                s->setArrayIndex(i);
-                ArgTemplate templ;
-                templ.id = s->value("id").toString();
-                templ.name = s->value("name").toString();
-                templ.pattern = s->value("pattern").toString();
-                if (templ.id.isEmpty())
-                    templ.id = newItemId();
-                if (templ.name.isEmpty() || templ.pattern.isEmpty())
-                    continue;
-                m_templates.append(templ);
-            }
-            s->endArray();
-        }
-
-        if (m_templates.isEmpty())
-            m_templates = templatesFromVariant(storeAwarePayload(s->value(Constants::SETTINGS_TEMPLATES)));
-    });
-}
-
-void PresetStore::saveTemplates()
-{
-    QtcSettings *settings = ICore::settings();
-    if (!settings)
-        return;
-
-    settings->withGroup(Constants::SETTINGS_GROUP, [this](QtcSettings *s) {
-        if (!m_corruptTemplatesJson.isEmpty()) {
-            if (!s->contains(kTemplatesJsonCorruptKey))
-                s->setValue(kTemplatesJsonCorruptKey, m_corruptTemplatesJson);
-            m_corruptTemplatesJson.clear();
-        }
-        s->remove(Constants::SETTINGS_TEMPLATES);
-        s->setValue(Constants::SETTINGS_TEMPLATES_JSON, templatesToJsonString(m_templates));
-    });
-    settings->sync();
+    m_entries.remove(project);
 }
 
 } // namespace ArgPresets::Internal

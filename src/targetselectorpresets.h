@@ -22,6 +22,8 @@ namespace Utils { class StyledBar; }
 
 namespace ArgPresets::Internal {
 
+class PresetListModel;
+
 // Injects an Argument Presets column into ProjectExplorer's MiniProjectTargetSelector
 // popup (the left-sidebar Project / Kit / Build / Run selector). That widget
 // lays out children by hand, so this hook parents a StyledBar + QListWidget
@@ -33,8 +35,9 @@ namespace ArgPresets::Internal {
 // (QtC hid lists with count == 1) place beside the summary content. Hide only
 // when no usable layout anchor exists yet — no invented floating geometry.
 //
-// List: None, then named presets sorted by name; or None + (custom) when
-// there are none. Height follows row count (min/max), then scrolls.
+// List: rows come from PresetListModel (Selector mode): None, then named presets
+// sorted by name; or None + (custom) when there are none. The QListWidget is
+// filled from the model so the injected layout code keeps working on QListWidget.
 // A small Open Run Settings tool button sits at the top-right of the popup
 // when the column is shown.
 class TargetSelectorPresets final : public QObject
@@ -55,6 +58,7 @@ private:
     void createOpenRunSettingsButton();
     void bindStartupProject();
     void reload();
+    void rebindModel();
     void layoutColumn();
     void hideColumn();
     void layoutHeaderButton();
@@ -71,6 +75,7 @@ private:
     QPointer<QLabel> m_titleLabel;
     QPointer<QToolButton> m_openRunSettingsButton;
     QPointer<QListWidget> m_list;
+    QPointer<PresetListModel> m_model;
     QPointer<ProjectExplorer::Project> m_project;
     QPointer<ProjectExplorer::Target> m_target;
     QPointer<ProjectExplorer::ArgumentsAspect> m_args;

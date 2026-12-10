@@ -3,6 +3,7 @@
 #include "argpresetsdialogs.h"
 #include "presetpersist.h"
 #include "presetstore.h"
+#include "projectpresets.h"
 #include "templateflowdialog.h"
 
 #include <coreplugin/icore.h>
@@ -65,16 +66,18 @@ bool pickAndFillTemplate(QString *outArguments, QWidget *parent, Project *projec
     if (!outArguments)
         return false;
 
-    project = targetProject(project);
-    TemplateFlowDialog dialog(project, dialogParent(parent));
+    auto *store = PresetStore::instance();
+    if (!store)
+        return false;
+
+    ProjectPresets *presets = store->presetsFor(targetProject(project));
+    TemplateFlowDialog dialog(store->templates(), presets, dialogParent(parent));
     if (!dialog.run())
         return false;
 
     *outArguments = dialog.resultArguments();
-    if (dialog.saveAsPresetRequested()) {
-        if (auto *store = PresetStore::instance(); store && project)
-            store->addPreset(project, dialog.presetName(), *outArguments);
-    }
+    if (dialog.saveAsPresetRequested() && presets)
+        presets->add(dialog.presetName(), *outArguments);
     return true;
 }
 
@@ -92,15 +95,15 @@ void exportPresets(QWidget *parent, Project *project)
 {
     QWidget *dlgParent = dialogParent(parent);
     auto *store = PresetStore::instance();
-    project = targetProject(project);
-    if (!store || !project) {
+    ProjectPresets *projectPresets = store ? store->presetsFor(targetProject(project)) : nullptr;
+    if (!projectPresets) {
         Dialogs::showInformation(dlgParent,
                                  QStringLiteral("Argument Presets"),
                                  QStringLiteral("Open a project first, then use Export from "
                                         "Projects → Run Settings or Tools → Argument Presets."));
         return;
     }
-    const QList<Preset> presets = store->presets(project);
+    const QList<Preset> presets = projectPresets->presets();
     if (presets.isEmpty()) {
         Dialogs::showInformation(dlgParent,
                                  QStringLiteral("Argument Presets"),
@@ -139,7 +142,8 @@ void importPresets(QWidget *parent, Project *project)
     QWidget *dlgParent = dialogParent(parent);
     auto *store = PresetStore::instance();
     project = targetProject(project);
-    if (!store || !project) {
+    ProjectPresets *projectPresets = store ? store->presetsFor(project) : nullptr;
+    if (!projectPresets) {
         Dialogs::showInformation(dlgParent,
                                  QStringLiteral("Argument Presets"),
                                  QStringLiteral("Open a project first, then use Import from "
@@ -189,9 +193,9 @@ void importPresets(QWidget *parent, Project *project)
         return;
     }
 
-    // Fresh ids only (mergeImportedPresets ignores JSON ids) so Delete cannot
+    // Fresh ids only (mergeImported ignores JSON ids) so Delete cannot
     // remove an existing preset that shared a colliding file id.
-    const int added = store->mergeImportedPresets(project, imported);
+    const int added = projectPresets->mergeImported(imported);
     if (added == 0) {
         Dialogs::showWarning(dlgParent,
                              QStringLiteral("Argument Presets"),

@@ -1,10 +1,10 @@
 #include "argpresetsdialogs.h"
 
 #include "presetstore.h"
+#include "projectpresets.h"
+#include "templatestore.h"
 
 #include <coreplugin/icore.h>
-
-#include <projectexplorer/project.h>
 
 #include <utils/theme/theme.h>
 #include <utils/utilsicons.h>
@@ -33,7 +33,6 @@
 #include <functional>
 
 using namespace Core;
-using namespace ProjectExplorer;
 
 namespace ArgPresets::Internal::Dialogs {
 
@@ -167,12 +166,11 @@ static std::function<void()> makeValidator(QPushButton *ok,
     };
 }
 
-QString presetNameError(Project *project, const QString &name, const QString &exceptId)
+QString presetNameError(ProjectPresets *presets, const QString &name, const QString &exceptId)
 {
     if (name.trimmed().isEmpty())
         return QStringLiteral("Preset name cannot be empty.");
-    if (auto *store = PresetStore::instance();
-        store && store->isPresetNameTaken(project, name, exceptId))
+    if (presets && presets->isNameTaken(name, exceptId))
         return QStringLiteral("A preset with this name already exists.");
     return {};
 }
@@ -181,7 +179,8 @@ QString templateNameError(const QString &name, const QString &exceptId)
 {
     if (name.trimmed().isEmpty())
         return QStringLiteral("Template name cannot be empty.");
-    if (auto *store = PresetStore::instance(); store && store->isTemplateNameTaken(name, exceptId))
+    if (auto *store = PresetStore::instance();
+        store && store->templates()->isNameTaken(name, exceptId))
         return QStringLiteral("A template with this name already exists.");
     return {};
 }
@@ -216,7 +215,7 @@ bool confirmDelete(QWidget *parent, const QString &message)
 }
 
 bool promptPreset(QWidget *parent,
-                  Project *project,
+                  ProjectPresets *presets,
                   const QString &title,
                   const QString &nameLabel,
                   const QString &exceptId,
@@ -244,8 +243,8 @@ bool promptPreset(QWidget *parent,
     layout->addWidget(buttons);
 
     const auto apply = makeValidator(buttons->button(QDialogButtonBox::Ok), error,
-                                     [nameEdit, project, exceptId] {
-                                         return presetNameError(project, nameEdit->text(), exceptId);
+                                     [nameEdit, presets, exceptId] {
+                                         return presetNameError(presets, nameEdit->text(), exceptId);
                                      });
     QObject::connect(nameEdit, &QLineEdit::textChanged, &dialog, [apply](const QString &) { apply(); });
 
@@ -260,7 +259,7 @@ bool promptPreset(QWidget *parent,
         return false;
     *name = nameEdit->text().trimmed();
     *arguments = argsEdit->toPlainText();
-    return presetNameError(project, *name, exceptId).isEmpty();
+    return presetNameError(presets, *name, exceptId).isEmpty();
 }
 
 static QString helpHtml()

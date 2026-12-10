@@ -22,19 +22,28 @@ add_qtc_plugin(ArgPresets
     argpresetsdialogs.h
     argpresetslocatorfilter.cpp
     argpresetslocatorfilter.h
+    argpresetslog.cpp
+    argpresetslog.h
     argpresetsplugin.cpp
     argpresetsplugin.h
     preset.h
     presetcontroller.cpp
     presetcontroller.h
+    presetlistmodel.cpp
+    presetlistmodel.h
     presetpersist.cpp
     presetpersist.h
+    presetsbackend.h
     presetstore.cpp
     presetstore.h
+    projectpresets.cpp
+    projectpresets.h
     templateengine.cpp
     templateengine.h
     templateflowdialog.cpp
     templateflowdialog.h
+    templatestore.cpp
+    templatestore.h
     targetselectorlayout.cpp
     targetselectorlayout.h
     targetselectorpresets.cpp

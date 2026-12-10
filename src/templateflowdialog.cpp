@@ -2,10 +2,9 @@
 
 #include "argpresetsdialogs.h"
 #include "presetpersist.h"
-#include "presetstore.h"
+#include "projectpresets.h"
 #include "templateengine.h"
-
-#include <projectexplorer/project.h>
+#include "templatestore.h"
 
 #include <utils/theme/theme.h>
 
@@ -69,9 +68,12 @@ QPlainTextEdit *makePatternEdit(QWidget *parent, const QString &text)
 
 } // namespace
 
-TemplateFlowDialog::TemplateFlowDialog(ProjectExplorer::Project *project, QWidget *parent)
+TemplateFlowDialog::TemplateFlowDialog(TemplateStore *templates,
+                                       ProjectPresets *presets,
+                                       QWidget *parent)
     : QDialog(parent)
-    , m_project(project)
+    , m_templates(templates)
+    , m_presets(presets)
 {
     setWindowTitle(QStringLiteral("Use Template"));
     setModal(true);
@@ -215,16 +217,15 @@ TemplateFlowDialog::TemplateFlowDialog(ProjectExplorer::Project *project, QWidge
 
     m_stack->addWidget(m_fillPage);
 
-    if (auto *store = PresetStore::instance())
-        connect(store, &PresetStore::templatesChanged, this, &TemplateFlowDialog::reloadBrowse);
+    if (m_templates)
+        connect(m_templates, &TemplateStore::changed, this, &TemplateFlowDialog::reloadBrowse);
 
     reloadBrowse();
 }
 
 bool TemplateFlowDialog::run()
 {
-    auto *store = PresetStore::instance();
-    const bool empty = !store || store->templates().isEmpty();
+    const bool empty = !m_templates || m_templates->templates().isEmpty();
     if (empty) {
         startNewTemplate(true);
         return exec() == QDialog::Accepted;
@@ -282,12 +283,11 @@ void TemplateFlowDialog::reloadBrowse()
 {
     const QString currentId = selectedId();
     m_list->clear();
-    auto *store = PresetStore::instance();
-    if (!store)
+    if (!m_templates)
         return;
 
     QListWidgetItem *select = nullptr;
-    for (const ArgTemplate &templ : store->templates()) {
+    for (const ArgTemplate &templ : m_templates->templates()) {
         auto *item = new QListWidgetItem(templ.name, m_list);
         item->setData(kIdRole, templ.id);
         item->setToolTip(templ.pattern);
@@ -345,17 +345,16 @@ void TemplateFlowDialog::startEditSelected()
 
 void TemplateFlowDialog::duplicateSelected()
 {
-    auto *store = PresetStore::instance();
     const ArgTemplate templ = selectedTemplate();
-    if (!store || templ.isNull())
+    if (!m_templates || templ.isNull())
         return;
 
-    const QString newName = uniqueItemName(templ.name, store->templates());
-    const QString newId = store->addTemplate(newName, templ.pattern);
+    const QString newName = uniqueItemName(templ.name, m_templates->templates());
+    const QString newId = m_templates->add(newName, templ.pattern);
     if (newId.isEmpty())
         return;
 
-    // reloadBrowse already ran via templatesChanged; keep the clone selected.
+    // reloadBrowse already ran via TemplateStore::changed; keep the clone selected.
     for (int i = 0; i < m_list->count(); ++i) {
         if (m_list->item(i)->data(kIdRole).toString() == newId) {
             m_list->setCurrentRow(i);
@@ -366,12 +365,11 @@ void TemplateFlowDialog::duplicateSelected()
 
 void TemplateFlowDialog::deleteSelected()
 {
-    auto *store = PresetStore::instance();
     const QString id = selectedId();
-    if (!store || id.isEmpty())
+    if (!m_templates || id.isEmpty())
         return;
     if (Dialogs::confirmDelete(this, QStringLiteral("Delete this template?")))
-        store->removeTemplate(id);
+        m_templates->remove(id);
 }
 
 void TemplateFlowDialog::useSelected()
@@ -394,14 +392,13 @@ void TemplateFlowDialog::saveEdit()
         return;
     }
 
-    auto *store = PresetStore::instance();
-    if (!store)
+    if (!m_templates)
         return;
 
     QString id = m_editExceptId;
     if (id.isEmpty())
-        id = store->addTemplate(name, pattern);
-    else if (!store->updateTemplate(id, name, pattern))
+        id = m_templates->add(name, pattern);
+    else if (!m_templates->update(id, name, pattern))
         return;
 
     // Select the saved template in the list.
@@ -415,7 +412,7 @@ void TemplateFlowDialog::saveEdit()
 
     if (m_firstTimeCreate) {
         m_firstTimeCreate = false;
-        rebuildFill(store->templateById(id));
+        rebuildFill(m_templates->templateById(id));
         showPage(Page::Fill);
         return;
     }
@@ -445,7 +442,7 @@ void TemplateFlowDialog::backFromFill()
 
 void TemplateFlowDialog::acceptFill()
 {
-    if (m_saveAsPreset->isChecked() && !Dialogs::presetNameError(m_project, presetName()).isEmpty())
+    if (m_saveAsPreset->isChecked() && !Dialogs::presetNameError(m_presets, presetName()).isEmpty())
         return;
     accept();
 }
@@ -490,7 +487,7 @@ void TemplateFlowDialog::rebuildFill(const ArgTemplate &templ)
 
 void TemplateFlowDialog::updateFillOkState()
 {
-    const QString msg = m_saveAsPreset->isChecked() ? Dialogs::presetNameError(m_project, presetName())
+    const QString msg = m_saveAsPreset->isChecked() ? Dialogs::presetNameError(m_presets, presetName())
                                                     : QString();
     m_fillError->setText(msg);
     m_fillOkButton->setEnabled(msg.isEmpty());
@@ -510,8 +507,7 @@ void TemplateFlowDialog::clearFillForm()
 
 ArgTemplate TemplateFlowDialog::selectedTemplate() const
 {
-    auto *store = PresetStore::instance();
-    return store ? store->templateById(selectedId()) : ArgTemplate{};
+    return m_templates ? m_templates->templateById(selectedId()) : ArgTemplate{};
 }
 
 QString TemplateFlowDialog::selectedId() const

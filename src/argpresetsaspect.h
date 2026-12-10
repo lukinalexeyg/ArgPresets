@@ -18,6 +18,9 @@ class Project;
 
 namespace ArgPresets::Internal {
 
+class PresetListModel;
+class ProjectPresets;
+
 class ArgPresetsAspect final : public Utils::BaseAspect
 {
     Q_OBJECT
@@ -40,9 +43,10 @@ public:
 private:
     ProjectExplorer::Project *project() const;
     ProjectExplorer::ArgumentsAspect *argumentsAspect() const;
+    ProjectPresets *presets() const;
     QWidget *createControls();
     QWidget *createClearArgumentsButton();
-    void reloadCombo();
+    void syncComboSelection(const QString &previousId);
     void updatePresetButtons();
     void applyFromCombo(int index);
     void saveCurrentPreset();
@@ -56,6 +60,7 @@ private:
     bool placeOnArgumentsRow(QLayout *layout, QWidget *clearButton, QWidget *controls);
 
     QPointer<ProjectExplorer::Project> m_project;
+    QPointer<PresetListModel> m_model;
     QPointer<QComboBox> m_combo;
     QPointer<Utils::ExpandButton> m_clearButton;
     QPointer<QPushButton> m_saveButton;
@@ -66,6 +71,7 @@ private:
     QPointer<QPushButton> m_importButton;
     QPointer<QPushButton> m_templateButton;
     QPointer<QPushButton> m_helpButton;
+    QString m_previousComboId;
     bool m_updatingCombo = false;
 };
 

@@ -4,6 +4,7 @@
 #include "preset.h"
 #include "presetcontroller.h"
 #include "presetstore.h"
+#include "projectpresets.h"
 
 #include <projectexplorer/project.h>
 #include <projectexplorer/runconfiguration.h>
@@ -37,7 +38,7 @@ static void applyLocatorSelection(const QString &presetId)
     if (!args)
         return;
     auto *store = PresetStore::instance();
-    PresetController controller(args, store ? store->startupProject() : nullptr);
+    PresetController controller(args, store ? store->presetsFor(store->startupProject()) : nullptr);
     if (presetId.isEmpty())
         controller.applyNone();
     else
@@ -88,9 +89,8 @@ LocatorMatcherTasks ArgPresetsLocatorFilter::matchers()
     const bool canApply = activeArgumentsAspect() != nullptr;
     const QList<Preset> presets = [&] {
         auto *store = PresetStore::instance();
-        if (!store || !store->startupProject())
-            return QList<Preset>{};
-        return store->presetsSortedByName(store->startupProject());
+        ProjectPresets *projectPresets = store ? store->presetsFor(store->startupProject()) : nullptr;
+        return projectPresets ? projectPresets->sortedByName() : QList<Preset>{};
     }();
 
     const auto onSetup = [canApply, presets] {

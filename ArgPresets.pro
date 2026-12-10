@@ -31,11 +31,15 @@ SOURCES += \
     src/argpresetsaspect.cpp \
     src/argpresetsdialogs.cpp \
     src/argpresetslocatorfilter.cpp \
+    src/argpresetslog.cpp \
     src/presetcontroller.cpp \
+    src/presetlistmodel.cpp \
     src/presetpersist.cpp \
     src/presetstore.cpp \
+    src/projectpresets.cpp \
     src/templateengine.cpp \
     src/templateflowdialog.cpp \
+    src/templatestore.cpp \
     src/targetselectorlayout.cpp \
     src/targetselectorpresets.cpp
 
@@ -46,12 +50,17 @@ HEADERS += \
     src/argpresetsconstants.h \
     src/argpresetsdialogs.h \
     src/argpresetslocatorfilter.h \
+    src/argpresetslog.h \
     src/preset.h \
     src/presetcontroller.h \
+    src/presetlistmodel.h \
     src/presetpersist.h \
+    src/presetsbackend.h \
     src/presetstore.h \
+    src/projectpresets.h \
     src/templateengine.h \
     src/templateflowdialog.h \
+    src/templatestore.h \
     src/targetselectorlayout.h \
     src/targetselectorpresets.h
 

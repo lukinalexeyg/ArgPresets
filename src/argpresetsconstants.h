@@ -14,6 +14,7 @@ const char LOCATOR_FILTER_SHORTCUT[] = "ap";
 const char SETTINGS_GROUP[] = "ArgPresets";
 const char SETTINGS_TEMPLATES[] = "Templates";
 const char SETTINGS_TEMPLATES_JSON[] = "TemplatesJson";
+const char SETTINGS_TEMPLATES_JSON_CORRUPT[] = "TemplatesJson.corrupt";
 const char PROJECT_SETTINGS_KEY[] = "ArgPresets";
 
 const char TARGET_SELECTOR_TITLE[] = "ArgPresets.TargetSelector.Title";

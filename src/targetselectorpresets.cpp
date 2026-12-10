@@ -3,8 +3,11 @@
 #include "argpresetsactions.h"
 #include "argpresetsaspect.h"
 #include "argpresetsconstants.h"
+#include "argpresetslog.h"
 #include "presetcontroller.h"
+#include "presetlistmodel.h"
 #include "presetstore.h"
+#include "projectpresets.h"
 #include "targetselectorlayout.h"
 
 #include <coreplugin/actionmanager/actionmanager.h>
@@ -59,6 +62,17 @@ static QListWidgetItem *makeSelectorItem(const QString &text,
     if (custom)
         item->setData(kCustomRole, true);
     item->setSizeHint(QSize(kMinColumnWidth, kRowHeight));
+    return item;
+}
+
+static QListWidgetItem *makeSelectorItem(const QAbstractItemModel *model, int row)
+{
+    const QModelIndex index = model->index(row, 0);
+    auto *item = makeSelectorItem(
+        index.data(Qt::DisplayRole).toString(),
+        index.data(PresetListModel::PresetIdRole).toString(),
+        index.data(PresetListModel::RowKindRole).toInt() == int(PresetListModel::RowKind::Custom));
+    item->setToolTip(index.data(Qt::ToolTipRole).toString());
     return item;
 }
 
@@ -215,13 +229,8 @@ void TargetSelectorPresets::attach()
     createWidgets();
     bindStartupProject();
 
-    if (auto *store = PresetStore::instance()) {
-        connect(store, &PresetStore::presetsChanged, this, [this](Project *project) {
-            if (project == m_project)
-                reload();
-        });
+    if (auto *store = PresetStore::instance())
         connect(store, &PresetStore::startupProjectChanged, this, &TargetSelectorPresets::reload);
-    }
     connect(ProjectManager::instance(),
             &ProjectManager::startupProjectChanged,
             this,
@@ -237,6 +246,9 @@ void TargetSelectorPresets::createWidgets()
 {
     if (!m_selector || m_title)
         return;
+
+    m_model = new PresetListModel(PresetListModel::Mode::Selector, this);
+    connect(m_model, &QAbstractItemModel::modelReset, this, &TargetSelectorPresets::reload);
 
     m_title = new StyledBar(m_selector);
     m_title->setObjectName(QLatin1String(Constants::TARGET_SELECTOR_TITLE));
@@ -385,6 +397,16 @@ void TargetSelectorPresets::bindStartupProject()
     }
     if (m_args)
         connect(m_args, &BaseAspect::changed, this, &TargetSelectorPresets::reload);
+
+    rebindModel();
+}
+
+void TargetSelectorPresets::rebindModel()
+{
+    if (!m_model)
+        return;
+    auto *store = PresetStore::instance();
+    m_model->setPresets(store ? store->presetsFor(m_project) : nullptr);
 }
 
 ArgumentsAspect *TargetSelectorPresets::currentArguments() const
@@ -405,7 +427,7 @@ SelectorLayout::InjectedWidgets TargetSelectorPresets::injectedWidgets() const
 
 void TargetSelectorPresets::reload()
 {
-    if (!m_list)
+    if (!m_list || !m_model)
         return;
 
     m_updating = true;
@@ -416,46 +438,14 @@ void TargetSelectorPresets::reload()
 
     m_list->clear();
 
-    auto *store = PresetStore::instance();
-    const QList<Preset> presets = store ? store->presetsSortedByName(m_project)
-                                        : QList<Preset>{};
     auto *args = currentArguments();
     const QString current = args ? args->unexpandedArguments() : QString();
 
-    // None always first. Named presets are already sorted by name; (custom) is
-    // only inserted when there are none, immediately after None.
-    {
-        auto *noneItem = makeSelectorItem(QStringLiteral("None"));
-        noneItem->setToolTip(QStringLiteral("No arguments"));
-        m_list->addItem(noneItem);
-    }
+    // Rows (None, optional (custom), named presets) come from the model.
+    for (int row = 0; row < m_model->rowCount(); ++row)
+        m_list->addItem(makeSelectorItem(m_model, row));
 
-    // With no named presets the column stays visible: None + (custom).
-    if (presets.isEmpty()) {
-        auto *customItem = makeSelectorItem(QStringLiteral("(custom)"), {}, true);
-        customItem->setToolTip(QStringLiteral("Leave arguments unchanged"));
-        m_list->addItem(customItem);
-    }
-
-    for (const Preset &preset : presets) {
-        auto *item = makeSelectorItem(preset.name, preset.id);
-        item->setToolTip(preset.arguments);
-        m_list->addItem(item);
-    }
-
-    const QString selectId = PresetController(args, m_project, store)
-                                 .selectionIdFor(previousId, current);
-    int select = 0;
-    if (!selectId.isEmpty()) {
-        for (int row = 0; row < m_list->count(); ++row) {
-            if (m_list->item(row)->data(Qt::UserRole).toString() == selectId) {
-                select = row;
-                break;
-            }
-        }
-    }
-
-    m_list->setCurrentRow(select);
+    m_list->setCurrentRow(m_model->rowForSelection(previousId, current));
     m_updating = false;
     layoutColumn();
 }
@@ -588,7 +578,7 @@ void TargetSelectorPresets::applyCurrentItem()
     if (!args)
         return;
 
-    PresetController controller(args, m_project);
+    PresetController controller(args, m_model ? m_model->presets() : nullptr);
 
     // None: (custom) on the Run Settings combo and clear Command line arguments.
     if (item->data(Qt::UserRole).toString().isEmpty()) {

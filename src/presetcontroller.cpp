@@ -1,26 +1,24 @@
 #include "presetcontroller.h"
 
-#include "presetstore.h"
+#include "projectpresets.h"
 
-#include <projectexplorer/project.h>
 #include <projectexplorer/runconfigurationaspects.h>
 
 using namespace ProjectExplorer;
 
 namespace ArgPresets::Internal {
 
-PresetController::PresetController(ArgumentsAspect *arguments, Project *project, PresetStore *store)
+PresetController::PresetController(ArgumentsAspect *arguments, ProjectPresets *presets)
     : m_arguments(arguments)
-    , m_project(project)
-    , m_store(store ? store : PresetStore::instance())
+    , m_presets(presets)
 {
 }
 
 bool PresetController::applyPreset(const QString &id)
 {
-    if (!m_arguments || !m_store || !m_project || id.isEmpty())
+    if (!m_arguments || !m_presets || id.isEmpty())
         return false;
-    const Preset preset = m_store->presetById(m_project, id);
+    const Preset preset = m_presets->presetById(id);
     if (preset.isNull())
         return false;
     m_arguments->setArguments(preset.arguments);
@@ -33,14 +31,6 @@ bool PresetController::applyNone()
         return false;
     m_arguments->setArguments({});
     return true;
-}
-
-QString PresetController::selectionIdFor(const QString &previousId,
-                                         const QString &currentArguments) const
-{
-    if (!m_store || !m_project)
-        return {};
-    return selectionIdFor(m_store->presets(m_project), previousId, currentArguments);
 }
 
 } // namespace ArgPresets::Internal

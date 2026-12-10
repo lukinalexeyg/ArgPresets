@@ -19,16 +19,18 @@ class QStackedWidget;
 class QVBoxLayout;
 QT_END_NAMESPACE
 
-namespace ProjectExplorer { class Project; }
-
 namespace ArgPresets::Internal {
+
+class ProjectPresets;
+class TemplateStore;
 
 class TemplateFlowDialog final : public QDialog
 {
     Q_OBJECT
 
 public:
-    explicit TemplateFlowDialog(ProjectExplorer::Project *project, QWidget *parent = nullptr);
+    // presets may be null (no project): "save as preset" name checks are then skipped.
+    TemplateFlowDialog(TemplateStore *templates, ProjectPresets *presets, QWidget *parent = nullptr);
 
     // Empty store → Edit → Fill (skip Browse). Otherwise starts on Browse.
     bool run();
@@ -62,7 +64,8 @@ private:
     ArgTemplate selectedTemplate() const;
     QString selectedId() const;
 
-    QPointer<ProjectExplorer::Project> m_project;
+    QPointer<TemplateStore> m_templates;
+    QPointer<ProjectPresets> m_presets;
     QStackedWidget *m_stack = nullptr;
 
     // Browse
