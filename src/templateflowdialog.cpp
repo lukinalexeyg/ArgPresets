@@ -396,10 +396,19 @@ void TemplateFlowDialog::saveEdit()
         return;
 
     QString id = m_editExceptId;
-    if (id.isEmpty())
+    bool saved = false;
+    if (id.isEmpty()) {
         id = m_templates->add(name, pattern);
-    else if (!m_templates->update(id, name, pattern))
+        saved = !id.isEmpty();
+    } else {
+        saved = m_templates->update(id, name, pattern);
+    }
+    if (!saved) {
+        // Validation passed, so the store changed under us (e.g. the template was deleted).
+        m_editError->setText(QStringLiteral("The template could not be saved. "
+                                            "It may have been deleted or renamed meanwhile."));
         return;
+    }
 
     // Select the saved template in the list.
     reloadBrowse();

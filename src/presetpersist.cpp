@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSet>
 #include <QUuid>
 
 namespace ArgPresets::Internal {
@@ -36,20 +37,29 @@ static QVariantMap namedSettingsToMap(const QVariant &raw)
     return raw.toMap();
 }
 
+// Hand-edited or merged files may repeat an id; selection and delete work by id.
+static QString uniqueLoadedId(const QString &id, QSet<QString> *seenIds)
+{
+    QString result = id;
+    if (result.isEmpty() || seenIds->contains(result))
+        result = newItemId();
+    seenIds->insert(result);
+    return result;
+}
+
 static QList<Preset> presetsFromVariant(const QVariant &value)
 {
     QList<Preset> result;
+    QSet<QString> seenIds;
     const QVariantList list = value.toList();
     for (const QVariant &entry : list) {
         const QVariantMap map = entry.toMap();
         Preset preset;
-        preset.id = map.value(QStringLiteral("id")).toString();
-        preset.name = map.value(QStringLiteral("name")).toString();
+        preset.name = map.value(QStringLiteral("name")).toString().trimmed();
         preset.arguments = map.value(QStringLiteral("arguments")).toString();
-        if (preset.id.isEmpty())
-            preset.id = newItemId();
         if (preset.name.isEmpty())
             continue;
+        preset.id = uniqueLoadedId(map.value(QStringLiteral("id")).toString(), &seenIds);
         result.append(preset);
     }
     return result;
@@ -129,17 +139,16 @@ QString presetsToJsonString(const QList<Preset> &presets, bool pretty, bool incl
 QList<ArgTemplate> templatesFromVariant(const QVariant &value)
 {
     QList<ArgTemplate> result;
+    QSet<QString> seenIds;
     const QVariantList list = value.toList();
     for (const QVariant &entry : list) {
         const QVariantMap map = entry.toMap();
         ArgTemplate templ;
-        templ.id = map.value(QStringLiteral("id")).toString();
-        templ.name = map.value(QStringLiteral("name")).toString();
+        templ.name = map.value(QStringLiteral("name")).toString().trimmed();
         templ.pattern = map.value(QStringLiteral("pattern")).toString();
-        if (templ.id.isEmpty())
-            templ.id = newItemId();
         if (templ.name.isEmpty() || templ.pattern.isEmpty())
             continue;
+        templ.id = uniqueLoadedId(map.value(QStringLiteral("id")).toString(), &seenIds);
         result.append(templ);
     }
     return result;

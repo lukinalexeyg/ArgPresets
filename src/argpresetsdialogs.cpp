@@ -276,7 +276,9 @@ static QString helpHtml()
                      "The list always starts with None. Choosing None clears Command line arguments and selects "
                      "(custom) in Run Settings. If there are no named presets, the column still shows None and (custom).")
             + QStringLiteral("</p>");
-    html += QStringLiteral("<p><b>") + QStringLiteral("Author:") + QStringLiteral("</b> lukinalexeyg</p>");
+    html += QStringLiteral("<p><b>") + QStringLiteral("Author:") + QStringLiteral("</b> lukinalexeyg. ")
+            + QStringLiteral("Full documentation: <a href=\"https://github.com/lukinalexeyg/ArgPresets#readme\">"
+                             "github.com/lukinalexeyg/ArgPresets</a>.</p>");
     html += QStringLiteral("<h3>") + QStringLiteral("Open Run Settings") + QStringLiteral("</h3>");
     html += QStringLiteral("<p>")
             + QStringLiteral("Tools → Argument Presets → Open Run Settings (Alt+Shift+A), or the gear on the "
@@ -361,6 +363,7 @@ static QString helpHtml()
                      "Export writes named presets to a JSON array of objects with name and arguments only "
                      "(no ids). Import merges a JSON file into the current project and always assigns new "
                      "ids; any id field in an old export file is ignored. Duplicate names get a numeric suffix. "
+                     "Files larger than 1 MB are rejected. "
                      "On the Run Settings presets row, Export is enabled when at least one named preset exists. "
                      "Under Tools → Argument Presets, Export is enabled when a project is open; if there are "
                      "no named presets it shows “Nothing to export”.")
@@ -405,7 +408,7 @@ void showHelp(QWidget *parent)
 
     auto *layout = new QVBoxLayout(&dialog);
     auto *browser = new QTextBrowser(&dialog);
-    browser->setOpenExternalLinks(false);
+    browser->setOpenExternalLinks(true);
     browser->setHtml(helpHtml());
     layout->addWidget(browser, 1);
 

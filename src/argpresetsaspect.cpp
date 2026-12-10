@@ -614,8 +614,12 @@ void ArgPresetsAspect::saveCurrentPreset()
                               &arguments))
         return;
     const QString newId = projectPresets->add(name, arguments);
-    if (newId.isEmpty())
+    if (newId.isEmpty()) {
+        Dialogs::showWarning(parent,
+                             QStringLiteral("Argument Presets"),
+                             QStringLiteral("The preset \"%1\" could not be saved.").arg(name));
         return;
+    }
     selectPresetById(newId);
     PresetController(args, projectPresets).applyPreset(newId);
 }
@@ -647,8 +651,13 @@ void ArgPresetsAspect::editSelectedPreset()
                               &name,
                               &arguments))
         return;
-    if (!projectPresets->update(id, name, arguments))
+    if (!projectPresets->update(id, name, arguments)) {
+        Dialogs::showWarning(parent,
+                             QStringLiteral("Argument Presets"),
+                             QStringLiteral("The preset \"%1\" could not be saved. "
+                                            "It may have been deleted meanwhile.").arg(name));
         return;
+    }
     PresetController(args, projectPresets).applyPreset(id);
 }
 

@@ -100,6 +100,7 @@ private slots:
     void presetsJsonEmptyDoesNotFallThrough();
     void skipEmptyNames();
     void fillMissingIds();
+    void duplicateIdsAndTrimmedNames();
     void uniquePresetNames();
     void uniqueTemplateNames();
     void importMergeUniqueNamesAndNewIds();
@@ -443,6 +444,35 @@ void tst_ArgPresets::fillMissingIds()
     QCOMPARE(loaded.size(), 1);
     QVERIFY(!loaded.at(0).id.isEmpty());
     QCOMPARE(loaded.at(0).name, QStringLiteral("anon"));
+}
+
+void tst_ArgPresets::duplicateIdsAndTrimmedNames()
+{
+    const QString json = QStringLiteral(
+        R"([{"id":"a","name":"  prod  ","arguments":"--a"},)"
+        R"({"id":"a","name":"qa","arguments":"--b"},)"
+        R"({"id":"c","name":"   ","arguments":"--skip"}])");
+    const QList<Preset> loaded = presetsFromNamedSettings(json);
+    QCOMPARE(loaded.size(), 2);
+    QCOMPARE(loaded.at(0).id, QStringLiteral("a"));
+    QCOMPARE(loaded.at(0).name, QStringLiteral("prod"));
+    QVERIFY(!loaded.at(1).id.isEmpty());
+    QVERIFY(loaded.at(1).id != QStringLiteral("a"));
+    QCOMPARE(loaded.at(1).name, QStringLiteral("qa"));
+
+    const QVariantList templates{
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("t")},
+                    {QStringLiteral("name"), QStringLiteral(" api ")},
+                    {QStringLiteral("pattern"), QStringLiteral("{host}")}},
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("t")},
+                    {QStringLiteral("name"), QStringLiteral("db")},
+                    {QStringLiteral("pattern"), QStringLiteral("{db}")}},
+    };
+    const QList<ArgTemplate> loadedTemplates = templatesFromVariant(templates);
+    QCOMPARE(loadedTemplates.size(), 2);
+    QCOMPARE(loadedTemplates.at(0).name, QStringLiteral("api"));
+    QCOMPARE(loadedTemplates.at(0).id, QStringLiteral("t"));
+    QVERIFY(loadedTemplates.at(1).id != QStringLiteral("t"));
 }
 
 void tst_ArgPresets::uniquePresetNames()

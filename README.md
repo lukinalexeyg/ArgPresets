@@ -30,7 +30,7 @@ The primary UI sits on **Projects → Run Settings**, next to **Command line arg
 - **Duplicate** — copy the selected named preset with a unique name
 - **Delete** — remove the selected named preset
 - **Export** — write this project's named presets to a JSON file (`name` + `arguments` only). The save dialog starts in Documents, not in the project tree, because arguments may contain secrets in plain text
-- **Import** — merge a JSON file into this project (fresh ids; duplicate names get a numeric suffix)
+- **Import** — merge a JSON file (up to 1 MB) into this project (fresh ids; duplicate names get a numeric suffix) and report how many presets were added
 - **Use template** — unified dialog: browse / create / duplicate / edit a template, fill `{placeholders}`, write the result into Arguments
 - **Help** — same text as **Tools → Argument Presets → Help** (also **Help → About Plugins** when ArgPresets is selected)
 

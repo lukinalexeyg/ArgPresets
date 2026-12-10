@@ -27,6 +27,9 @@ using namespace ProjectExplorer;
 
 namespace ArgPresets::Internal::Actions {
 
+// A presets export is a few KB; anything this large is the wrong file.
+constexpr qint64 kMaxImportFileSize = 1024 * 1024;
+
 static QWidget *dialogParent(QWidget *parent)
 {
     return parent ? parent : ICore::dialogParent();
@@ -76,8 +79,22 @@ bool pickAndFillTemplate(QString *outArguments, QWidget *parent, Project *projec
         return false;
 
     *outArguments = dialog.resultArguments();
-    if (dialog.saveAsPresetRequested() && presets)
-        presets->add(dialog.presetName(), *outArguments);
+    if (dialog.saveAsPresetRequested()) {
+        // The caller still applies the arguments; only the preset is missing.
+        if (!presets) {
+            Dialogs::showWarning(dialogParent(parent),
+                                 QStringLiteral("Argument Presets"),
+                                 QStringLiteral("The preset was not saved: no project is open. "
+                                                "The arguments are still applied."));
+        } else if (presets->add(dialog.presetName(), *outArguments).isEmpty()) {
+            Dialogs::showWarning(dialogParent(parent),
+                                 QStringLiteral("Argument Presets"),
+                                 QStringLiteral("The preset \"%1\" could not be saved: the name is "
+                                                "empty or already used. The arguments are still "
+                                                "applied.")
+                                     .arg(dialog.presetName()));
+        }
+    }
     return true;
 }
 
@@ -183,6 +200,14 @@ void importPresets(QWidget *parent, Project *project)
                                     "No presets were imported."));
         return;
     }
+    if (file.size() > kMaxImportFileSize) {
+        Dialogs::showWarning(dlgParent,
+                             QStringLiteral("Argument Presets"),
+                             QStringLiteral("The selected file is larger than %1 MB and is not a "
+                                            "presets export. No presets were imported.")
+                                 .arg(kMaxImportFileSize / (1024 * 1024)));
+        return;
+    }
 
     const QList<Preset> imported = presetsFromNamedSettings(QString::fromUtf8(data));
     if (imported.isEmpty()) {
@@ -200,7 +225,15 @@ void importPresets(QWidget *parent, Project *project)
         Dialogs::showWarning(dlgParent,
                              QStringLiteral("Argument Presets"),
                              QStringLiteral("No presets could be imported from the selected file."));
+        return;
     }
+    Dialogs::showInformation(dlgParent,
+                             QStringLiteral("Argument Presets"),
+                             added == 1 ? QStringLiteral("Imported 1 preset into %1.")
+                                              .arg(project->displayName())
+                                        : QStringLiteral("Imported %1 presets into %2.")
+                                              .arg(added)
+                                              .arg(project->displayName()));
 }
 
 void showHelp(QWidget *parent)
