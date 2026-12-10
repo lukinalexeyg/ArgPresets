@@ -32,6 +32,13 @@ void PresetListModel::setPresets(ProjectPresets *presets)
     endResetModel();
 }
 
+// Out of line: QPointer<T>::data() needs the complete ProjectPresets type,
+// and qmake's moc_presetlistmodel.cpp sees only the forward declaration.
+ProjectPresets *PresetListModel::presets() const
+{
+    return m_presets;
+}
+
 int PresetListModel::rowCount(const QModelIndex &parent) const
 {
     return parent.isValid() ? 0 : int(m_rows.size());

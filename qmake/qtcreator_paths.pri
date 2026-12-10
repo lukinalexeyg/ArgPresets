@@ -26,5 +26,5 @@ INCLUDEPATH += $$quote($$QTC_SRC_INCLUDE)
 INCLUDEPATH += $$quote($$QTC_SRC_INCLUDE/libs)
 INCLUDEPATH += $$quote($$QTC_SRC_INCLUDE/plugins)
 
-LIBS += -L$$quote($$QTC_INSTALL/bin) -lUtils -lExtensionSystem -lAggregation
+LIBS += -L$$quote($$QTC_INSTALL/bin) -lUtils -lExtensionSystem
 LIBS += -L$$quote($$QTC_INSTALL/lib/qtcreator/plugins) -lCore -lProjectExplorer

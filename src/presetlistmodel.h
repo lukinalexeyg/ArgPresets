@@ -31,7 +31,7 @@ public:
 
     Mode mode() const { return m_mode; }
     void setPresets(ProjectPresets *presets);
-    ProjectPresets *presets() const { return m_presets; }
+    ProjectPresets *presets() const;
 
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;

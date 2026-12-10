@@ -1,7 +1,8 @@
 TEMPLATE = lib
 TARGET = ArgPresets
 CONFIG += plugin c++20
-QT += widgets
+# network: projectexplorer/devicesupport/idevice.h includes <QAbstractSocket>.
+QT += widgets network
 
 include(qmake/qtcreator_paths.pri)
 
