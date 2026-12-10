@@ -69,15 +69,27 @@ static QString defaultExportPath()
     return dir + QLatin1Char('/') + name;
 }
 
+// Qt Creator splits the Arguments line with the OS of the executable's path
+// (CommandLine::splitArguments). Ask the path, not IDevice::osType(): the
+// Desktop device can carry a stale saved OS (for example Linux on Windows),
+// while a local path always reports the host OS.
+static Utils::OsType argumentsOsType(const RunConfiguration *runConfiguration)
+{
+    if (!runConfiguration)
+        return Utils::HostOsInfo::hostOs();
+    const Utils::FilePath executable = runConfiguration->commandLine().executable();
+    if (!executable.isEmpty())
+        return executable.osType();
+    if (const IDeviceConstPtr device = RunDeviceKitAspect::device(runConfiguration->kit()))
+        return device->rootPath().osType();
+    return Utils::HostOsInfo::hostOs();
+}
+
 TemplateEngine::Quoting quotingFor(const RunConfiguration *runConfiguration)
 {
-    Utils::OsType osType = Utils::HostOsInfo::hostOs();
-    if (runConfiguration) {
-        if (const IDeviceConstPtr device = RunDeviceKitAspect::device(runConfiguration->kit()))
-            osType = device->osType();
-    }
-    return osType == Utils::OsTypeWindows ? TemplateEngine::Quoting::Windows
-                                          : TemplateEngine::Quoting::Unix;
+    return argumentsOsType(runConfiguration) == Utils::OsTypeWindows
+               ? TemplateEngine::Quoting::Windows
+               : TemplateEngine::Quoting::Unix;
 }
 
 bool pickAndFillTemplate(QString *outArguments,
@@ -205,7 +217,7 @@ void importPresets(QWidget *parent, Project *project)
         Dialogs::showWarning(dlgParent,
                              QStringLiteral("Argument Presets"),
                              QStringLiteral("The selected file is larger than %1 MB and is not a "
-                                            "presets export. No presets were imported.")
+                                            "presets export.")
                                  .arg(kMaxImportFileSize / (1024 * 1024)));
         return;
     }
@@ -214,7 +226,7 @@ void importPresets(QWidget *parent, Project *project)
     if (data.trimmed().isEmpty()) {
         Dialogs::showWarning(dlgParent,
                              QStringLiteral("Argument Presets"),
-                             QStringLiteral("The selected file is empty. No presets were imported."));
+                             QStringLiteral("The selected file is empty."));
         return;
     }
 
@@ -223,8 +235,7 @@ void importPresets(QWidget *parent, Project *project)
     if (parseError.error != QJsonParseError::NoError || (!doc.isArray() && !doc.isObject())) {
         Dialogs::showWarning(dlgParent,
                              QStringLiteral("Argument Presets"),
-                             QStringLiteral("The selected file is not valid presets JSON. "
-                                    "No presets were imported."));
+                             QStringLiteral("The selected file is not valid presets JSON."));
         return;
     }
 
@@ -232,8 +243,7 @@ void importPresets(QWidget *parent, Project *project)
     if (imported.isEmpty()) {
         Dialogs::showWarning(dlgParent,
                              QStringLiteral("Argument Presets"),
-                             QStringLiteral("No presets found in the selected file. "
-                                    "No presets were imported."));
+                             QStringLiteral("The selected file contains no presets."));
         return;
     }
 

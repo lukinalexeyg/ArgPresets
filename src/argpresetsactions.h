@@ -15,8 +15,8 @@ namespace ArgPresets::Internal {
 
 namespace Actions {
 
-// Quoting for the OS of the run configuration's run device (where Qt Creator
-// splits the Arguments line); the host OS when the device is unknown.
+// Quoting for the OS Qt Creator uses to split the Arguments line: that of the
+// executable's path, else of the run device's root path, else the host OS.
 TemplateEngine::Quoting quotingFor(const ProjectExplorer::RunConfiguration *runConfiguration);
 
 // project == nullptr means the startup project.
