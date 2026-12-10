@@ -22,7 +22,7 @@ static ArgumentsAspect *activeArgumentsAspect()
     auto *store = PresetStore::instance();
     if (!store)
         return nullptr;
-    Project *project = store->project();
+    Project *project = store->startupProject();
     if (!project)
         return nullptr;
     RunConfiguration *rc = project->activeRunConfiguration();
@@ -36,7 +36,8 @@ static void applyLocatorSelection(const QString &presetId)
     ArgumentsAspect *args = activeArgumentsAspect();
     if (!args)
         return;
-    PresetController controller(args);
+    auto *store = PresetStore::instance();
+    PresetController controller(args, store ? store->startupProject() : nullptr);
     if (presetId.isEmpty())
         controller.applyNone();
     else
@@ -75,10 +76,10 @@ ArgPresetsLocatorFilter::ArgPresetsLocatorFilter(QObject *parent)
 
     const auto updateEnabled = [this] {
         auto *store = PresetStore::instance();
-        setEnabled(store && store->project());
+        setEnabled(store && store->startupProject());
     };
     if (auto *store = PresetStore::instance())
-        connect(store, &PresetStore::projectChanged, this, updateEnabled);
+        connect(store, &PresetStore::startupProjectChanged, this, updateEnabled);
     updateEnabled();
 }
 
@@ -87,9 +88,9 @@ LocatorMatcherTasks ArgPresetsLocatorFilter::matchers()
     const bool canApply = activeArgumentsAspect() != nullptr;
     const QList<Preset> presets = [&] {
         auto *store = PresetStore::instance();
-        if (!store || !store->project())
+        if (!store || !store->startupProject())
             return QList<Preset>{};
-        return store->presetsSortedByName();
+        return store->presetsSortedByName(store->startupProject());
     }();
 
     const auto onSetup = [canApply, presets] {

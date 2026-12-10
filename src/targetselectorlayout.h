@@ -3,7 +3,8 @@
 // Best-effort layout for injecting an Argument Presets column into
 // ProjectExplorer::Internal::MiniProjectTargetSelector.
 //
-// Written against Qt Creator 20 internals:
+// Written against Qt Creator 20 internals (constants not re-verified for 21:
+// miniprojecttargetselector.h only exposes the class, not these values):
 //   GenericListWidget row height = 30
 //   createTitleLabel panelHeight = fontMetrics().height() + 12
 //

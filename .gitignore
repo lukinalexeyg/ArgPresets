@@ -11,6 +11,9 @@ third_party/qttasktree/
 /cmake-build-*/
 /.cmake/
 
+# Local helper scripts, notes and scratch files
+/.local/
+
 # Qt Creator / qmake user files
 *.user
 *.user.*

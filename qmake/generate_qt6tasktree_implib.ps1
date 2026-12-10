@@ -1,6 +1,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$Dll,
-    [Parameter(Mandatory = $true)][string]$OutLib
+    [Parameter(Mandatory = $true)][string]$OutLib,
+    [ValidateSet('x64', 'arm64')]
+    [string]$Machine = 'x64'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,7 +14,7 @@ if (-not (Test-Path -LiteralPath $Dll)) {
 $dumpbin = Get-Command dumpbin -ErrorAction SilentlyContinue
 $libTool = Get-Command lib -ErrorAction SilentlyContinue
 if (-not $dumpbin -or -not $libTool) {
-    throw "dumpbin.exe and lib.exe must be on PATH (run vcvars64.bat first)."
+    throw "dumpbin.exe and lib.exe must be on PATH (run vcvars64.bat or vcvarsarm64.bat first)."
 }
 
 $dllPath = (Resolve-Path -LiteralPath $Dll).Path
@@ -40,7 +42,7 @@ $defLines = @("LIBRARY $dllName", "EXPORTS") + ($names | ForEach-Object { "    $
 $ascii = [Text.Encoding]::ASCII
 [IO.File]::WriteAllLines($def, $defLines, $ascii)
 
-& $libTool.Source /nologo /machine:x64 "/def:$def" "/out:$OutLib"
+& $libTool.Source /nologo "/machine:$Machine" "/def:$def" "/out:$OutLib"
 if ($LASTEXITCODE -ne 0) {
     throw "lib.exe failed with exit code $LASTEXITCODE"
 }

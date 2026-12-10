@@ -2,7 +2,10 @@
 
 #include "preset.h"
 
-namespace ProjectExplorer { class ArgumentsAspect; }
+namespace ProjectExplorer {
+class ArgumentsAspect;
+class Project;
+}
 
 namespace ArgPresets::Internal {
 
@@ -18,6 +21,7 @@ class PresetController
 {
 public:
     explicit PresetController(ProjectExplorer::ArgumentsAspect *arguments,
+                              ProjectExplorer::Project *project = nullptr,
                               PresetStore *store = nullptr);
 
     bool applyPreset(const QString &id);
@@ -52,6 +56,7 @@ public:
 
 private:
     ProjectExplorer::ArgumentsAspect *m_arguments = nullptr;
+    ProjectExplorer::Project *m_project = nullptr;
     PresetStore *m_store = nullptr;
 };
 

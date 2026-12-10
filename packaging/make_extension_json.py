@@ -5,6 +5,10 @@ The registry file is valid only after the GitHub release exists and the hashes
 match the published archives. Copy the result into a fork of
 https://github.com/qt-creator/extension-registry at
 registry/lukinalexeyg.argpresets/extension.json
+
+metadata["Version"] is the plugin version (ARGPRESETS_VERSION), not the
+Qt Creator version the binary was built against. Assets are named
+ArgPresets-<Version>-<platform>.7z and published on the git tag v<Version>.
 """
 
 import argparse

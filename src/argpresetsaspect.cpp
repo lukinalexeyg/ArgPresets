@@ -231,8 +231,8 @@ static bool insertImmediatelyAfterArgumentsField(QWidget *editor, QWidget *widge
 
 ArgPresetsAspect::ArgPresetsAspect(BuildConfiguration *bc)
     : BaseAspect(nullptr)
+    , m_project(bc ? bc->project() : nullptr)
 {
-    Q_UNUSED(bc)
     setId(Constants::ASPECT_ID);
     setDisplayName(QStringLiteral("Argument Presets"));
     setLabelText(QStringLiteral("Argument Presets:"));
@@ -246,6 +246,14 @@ void ArgPresetsAspect::fromMap(const Store &)
 void ArgPresetsAspect::toMap(Store &) const
 {
     // Do not write (or clear) project preset data from this aspect.
+}
+
+Project *ArgPresetsAspect::project() const
+{
+    if (m_project)
+        return m_project;
+    auto *rc = qobject_cast<RunConfiguration *>(container());
+    return rc ? rc->project() : nullptr;
 }
 
 ArgumentsAspect *ArgPresetsAspect::argumentsAspect() const
@@ -357,13 +365,22 @@ QWidget *ArgPresetsAspect::createControls()
     connect(m_templateButton, &QPushButton::clicked, this, &ArgPresetsAspect::useSelectedTemplate);
     connect(m_helpButton, &QPushButton::clicked, this, [] { Actions::showHelp(); });
 
+    // Context is the combo, so these connections die with the widgets when the
+    // Run Settings page is rebuilt.
+    const QPointer<ArgPresetsAspect> self(this);
+    const auto reload = [self] {
+        if (self)
+            self->reloadCombo();
+    };
     if (auto *store = PresetStore::instance()) {
-        connect(store, &PresetStore::presetsChanged, this, &ArgPresetsAspect::reloadCombo);
-        connect(store, &PresetStore::templatesChanged, this, &ArgPresetsAspect::reloadCombo);
-        connect(store, &PresetStore::projectChanged, this, &ArgPresetsAspect::reloadCombo);
+        connect(store, &PresetStore::presetsChanged, m_combo, [self](Project *changed) {
+            if (self && changed == self->project())
+                self->reloadCombo();
+        });
+        connect(store, &PresetStore::templatesChanged, m_combo, reload);
     }
     if (auto *args = argumentsAspect())
-        connect(args, &BaseAspect::changed, this, &ArgPresetsAspect::reloadCombo);
+        connect(args, &BaseAspect::changed, m_combo, reload);
 
     reloadCombo();
     return row;
@@ -470,6 +487,7 @@ void ArgPresetsAspect::reloadCombo()
     m_combo->clear();
 
     auto *store = PresetStore::instance();
+    Project *project = this->project();
     auto *args = argumentsAspect();
     const QString current = args ? args->unexpandedArguments() : QString();
 
@@ -479,17 +497,17 @@ void ArgPresetsAspect::reloadCombo()
                          QStringLiteral("Leave arguments unchanged"),
                          Qt::ToolTipRole);
 
-    if (store) {
+    if (store && project) {
         // Combo: (custom) first, then named presets sorted by name.
         // The kit/run selector list is None first (then named, or None + (custom)).
-        const QList<Preset> presets = store->presetsSortedByName();
+        const QList<Preset> presets = store->presetsSortedByName(project);
         for (const Preset &preset : presets) {
             m_combo->addItem(preset.name, preset.id);
             m_combo->setItemData(m_combo->count() - 1, preset.arguments, Qt::ToolTipRole);
         }
     }
 
-    const QString selectId = PresetController(args, store).selectionIdFor(previousId, current);
+    const QString selectId = PresetController(args, project, store).selectionIdFor(previousId, current);
     int select = 0;
     if (!selectId.isEmpty()) {
         const int index = m_combo->findData(selectId);
@@ -506,7 +524,8 @@ void ArgPresetsAspect::updatePresetButtons()
 {
     auto *store = PresetStore::instance();
     auto *args = argumentsAspect();
-    const bool contextOk = store && store->project() && args;
+    Project *project = this->project();
+    const bool contextOk = store && project && args;
     const bool namedSelected = contextOk && m_combo
         && m_combo->currentIndex() > 0
         && !m_combo->currentData().toString().isEmpty()
@@ -523,7 +542,7 @@ void ArgPresetsAspect::updatePresetButtons()
         m_duplicateButton->setEnabled(namedSelected);
     if (m_deleteButton)
         m_deleteButton->setEnabled(namedSelected);
-    const bool hasPresets = contextOk && store && !store->presets().isEmpty();
+    const bool hasPresets = contextOk && !store->presets(project).isEmpty();
     if (m_exportButton)
         m_exportButton->setEnabled(hasPresets);
     if (m_importButton)
@@ -547,7 +566,7 @@ void ArgPresetsAspect::selectCustom()
 
 void ArgPresetsAspect::selectCustomAndClearArguments()
 {
-    PresetController(argumentsAspect()).applyNone();
+    PresetController(argumentsAspect(), project()).applyNone();
     selectCustom();
 }
 
@@ -571,7 +590,7 @@ void ArgPresetsAspect::applyFromCombo(int index)
     updatePresetButtons();
     if (m_combo->itemData(index, CustomRole).toBool())
         return;
-    PresetController(argumentsAspect()).applyPreset(m_combo->itemData(index).toString());
+    PresetController(argumentsAspect(), project()).applyPreset(m_combo->itemData(index).toString());
 }
 
 void ArgPresetsAspect::saveCurrentPreset()
@@ -579,7 +598,8 @@ void ArgPresetsAspect::saveCurrentPreset()
     auto *store = PresetStore::instance();
     auto *args = argumentsAspect();
     QWidget *parent = m_saveButton ? static_cast<QWidget *>(m_saveButton) : nullptr;
-    if (!store || !store->project()) {
+    Project *project = this->project();
+    if (!store || !project) {
         Dialogs::showWarning(parent,
                              QStringLiteral("Argument Presets"),
                              QStringLiteral("Open a project to save argument presets."));
@@ -597,17 +617,18 @@ void ArgPresetsAspect::saveCurrentPreset()
     if (arguments.trimmed().isEmpty())
         return;
     if (!Dialogs::promptPreset(parent,
+                              project,
                               QStringLiteral("Save Current Arguments"),
                               QStringLiteral("Preset name:"),
                               {},
                               &name,
                               &arguments))
         return;
-    const QString newId = store->addPreset(name, arguments);
+    const QString newId = store->addPreset(project, name, arguments);
     if (newId.isEmpty())
         return;
     selectPresetById(newId);
-    PresetController(args).applyPreset(newId);
+    PresetController(args, project).applyPreset(newId);
 }
 
 void ArgPresetsAspect::editSelectedPreset()
@@ -619,24 +640,27 @@ void ArgPresetsAspect::editSelectedPreset()
     const int index = m_combo->currentIndex();
     const QString id = m_combo->itemData(index).toString();
     QWidget *parent = m_editButton ? static_cast<QWidget *>(m_editButton) : nullptr;
-    if (!store || index <= 0 || id.isEmpty() || m_combo->itemData(index, CustomRole).toBool())
+    Project *project = this->project();
+    if (!store || !project || index <= 0 || id.isEmpty()
+        || m_combo->itemData(index, CustomRole).toBool())
         return;
 
-    Preset preset = store->presetById(id);
+    Preset preset = store->presetById(project, id);
     if (preset.isNull())
         return;
     QString name = preset.name;
     QString arguments = preset.arguments;
     if (!Dialogs::promptPreset(parent,
+                              project,
                               QStringLiteral("Edit Preset"),
                               QStringLiteral("Name:"),
                               id,
                               &name,
                               &arguments))
         return;
-    if (!store->updatePreset(id, name, arguments))
+    if (!store->updatePreset(project, id, name, arguments))
         return;
-    PresetController(args).applyPreset(id);
+    PresetController(args, project).applyPreset(id);
 }
 
 void ArgPresetsAspect::duplicateSelectedPreset()
@@ -646,22 +670,24 @@ void ArgPresetsAspect::duplicateSelectedPreset()
     auto *store = PresetStore::instance();
     const int index = m_combo->currentIndex();
     const QString id = m_combo->itemData(index).toString();
-    if (!store || index <= 0 || id.isEmpty() || m_combo->itemData(index, CustomRole).toBool())
+    Project *project = this->project();
+    if (!store || !project || index <= 0 || id.isEmpty()
+        || m_combo->itemData(index, CustomRole).toBool())
         return;
 
-    const Preset preset = store->presetById(id);
+    const Preset preset = store->presetById(project, id);
     if (preset.isNull())
         return;
 
-    const QString newName = store->uniquePresetName(preset.name);
-    const QString newId = store->addPreset(newName, preset.arguments);
+    const QString newName = store->uniquePresetName(project, preset.name);
+    const QString newId = store->addPreset(project, newName, preset.arguments);
     if (newId.isEmpty())
         return;
 
     // reloadCombo already ran via presetsChanged; keep the clone selected
     // (argument match would prefer the original).
     selectPresetById(newId);
-    PresetController(argumentsAspect()).applyPreset(newId);
+    PresetController(argumentsAspect(), project).applyPreset(newId);
 }
 
 void ArgPresetsAspect::deleteSelectedPreset()
@@ -673,22 +699,24 @@ void ArgPresetsAspect::deleteSelectedPreset()
     const int index = m_combo->currentIndex();
     const QString id = m_combo->itemData(index).toString();
     QWidget *parent = m_deleteButton ? static_cast<QWidget *>(m_deleteButton) : nullptr;
-    if (!store || index <= 0 || id.isEmpty() || m_combo->itemData(index, CustomRole).toBool())
+    Project *project = this->project();
+    if (!store || !project || index <= 0 || id.isEmpty()
+        || m_combo->itemData(index, CustomRole).toBool())
         return;
     if (Dialogs::confirmDelete(parent, QStringLiteral("Delete this preset?")))
-        store->removePreset(id);
+        store->removePreset(project, id);
 }
 
 void ArgPresetsAspect::exportPresets()
 {
     QWidget *parent = m_exportButton ? static_cast<QWidget *>(m_exportButton) : nullptr;
-    Actions::exportPresets(parent);
+    Actions::exportPresets(parent, project());
 }
 
 void ArgPresetsAspect::importPresets()
 {
     QWidget *parent = m_importButton ? static_cast<QWidget *>(m_importButton) : nullptr;
-    Actions::importPresets(parent);
+    Actions::importPresets(parent, project());
 }
 
 void ArgPresetsAspect::useSelectedTemplate()
@@ -704,7 +732,7 @@ void ArgPresetsAspect::useSelectedTemplate()
     }
 
     QString arguments;
-    if (!Actions::pickAndFillTemplate(&arguments, parent))
+    if (!Actions::pickAndFillTemplate(&arguments, parent, project()))
         return;
     args->setArguments(arguments);
 }

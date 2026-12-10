@@ -197,6 +197,10 @@ void TargetSelectorPresets::attach()
         if (m_attachRetries < kAttachRetryLimit) {
             ++m_attachRetries;
             QTimer::singleShot(kAttachRetryMs, this, [this] { attach(); });
+        } else {
+            qCWarning(argPresetsLog)
+                << "MiniProjectTargetSelector not found after" << kAttachRetryLimit
+                << "attempts; the Argument Presets column in the kit selector is disabled.";
         }
         return;
     }
@@ -212,8 +216,11 @@ void TargetSelectorPresets::attach()
     bindStartupProject();
 
     if (auto *store = PresetStore::instance()) {
-        connect(store, &PresetStore::presetsChanged, this, &TargetSelectorPresets::reload);
-        connect(store, &PresetStore::projectChanged, this, &TargetSelectorPresets::reload);
+        connect(store, &PresetStore::presetsChanged, this, [this](Project *project) {
+            if (project == m_project)
+                reload();
+        });
+        connect(store, &PresetStore::startupProjectChanged, this, &TargetSelectorPresets::reload);
     }
     connect(ProjectManager::instance(),
             &ProjectManager::startupProjectChanged,
@@ -410,7 +417,8 @@ void TargetSelectorPresets::reload()
     m_list->clear();
 
     auto *store = PresetStore::instance();
-    const QList<Preset> presets = store ? store->presetsSortedByName() : QList<Preset>{};
+    const QList<Preset> presets = store ? store->presetsSortedByName(m_project)
+                                        : QList<Preset>{};
     auto *args = currentArguments();
     const QString current = args ? args->unexpandedArguments() : QString();
 
@@ -435,7 +443,8 @@ void TargetSelectorPresets::reload()
         m_list->addItem(item);
     }
 
-    const QString selectId = PresetController(args, store).selectionIdFor(previousId, current);
+    const QString selectId = PresetController(args, m_project, store)
+                                 .selectionIdFor(previousId, current);
     int select = 0;
     if (!selectId.isEmpty()) {
         for (int row = 0; row < m_list->count(); ++row) {
@@ -517,7 +526,7 @@ void TargetSelectorPresets::layoutHeaderButton()
 
     if (m_openRunSettingsButton) {
         auto *store = PresetStore::instance();
-        m_openRunSettingsButton->setEnabled(store && store->project());
+        m_openRunSettingsButton->setEnabled(store && store->startupProject());
     }
 
     const InjectedWidgets injected = injectedWidgets();
@@ -579,7 +588,7 @@ void TargetSelectorPresets::applyCurrentItem()
     if (!args)
         return;
 
-    PresetController controller(args);
+    PresetController controller(args, m_project);
 
     // None: (custom) on the Run Settings combo and clear Command line arguments.
     if (item->data(Qt::UserRole).toString().isEmpty()) {

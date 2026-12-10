@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.16)
 
 project(ArgPresets)
 
+# Plugin metadata Version. Dependency versions stay the Qt Creator IDE_VERSION.
+set(ARGPRESETS_VERSION "21.0.0" CACHE STRING
+  "ArgPresets plugin Version written into plugin metadata. Independent of IDE_VERSION.")
+
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
@@ -25,15 +29,17 @@ else()
 endif()
 
 if(ARGPRESETS_TASKTREE_COMPAT)
-  set(_tt_src "${CMAKE_SOURCE_DIR}/third_party/qttasktree/src/tasktree/qtasktree.h")
+  set(_tt_src "${PROJECT_SOURCE_DIR}/third_party/qttasktree/src/tasktree/qtasktree.h")
   if(NOT EXISTS "${_tt_src}")
     include(FetchContent)
-    FetchContent_Declare(qttasktree
+    # Multi-arg Populate only fetches headers. The one-arg form is deprecated
+    # (CMP0169). MakeAvailable would add qttasktree as a subdirectory.
+    FetchContent_Populate(
+      qttasktree
       GIT_REPOSITORY https://github.com/qt/qttasktree.git
       GIT_TAG v6.12.1
-      SOURCE_DIR "${CMAKE_SOURCE_DIR}/third_party/qttasktree"
+      SOURCE_DIR "${PROJECT_SOURCE_DIR}/third_party/qttasktree"
     )
-    FetchContent_Populate(qttasktree)
   endif()
 endif()
 
@@ -55,7 +61,7 @@ endif()
 
 if(ARGPRESETS_TASKTREE_COMPAT)
   target_include_directories(ArgPresets PRIVATE
-    "${CMAKE_SOURCE_DIR}/third_party/qt-tasktree-compat")
+    "${PROJECT_SOURCE_DIR}/third_party/qt-tasktree-compat")
 endif()
 
 get_target_property(QtCreatorCorePath QtCreator::Core IMPORTED_IMPLIB)
@@ -77,20 +83,44 @@ if(ARGPRESETS_TASKTREE_COMPAT AND WIN32)
     get_filename_component(_tt_dll "${QtCreatorCorePath}/../../../bin/Qt6TaskTree.dll" ABSOLUTE)
   endif()
   if(EXISTS "${_tt_dll}")
+    set(_tt_machine x64)
+    set(_tt_arch "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}")
+    if(NOT _tt_arch)
+      set(_tt_arch "${CMAKE_SYSTEM_PROCESSOR}")
+    endif()
+    string(TOLOWER "${_tt_arch}" _tt_arch)
+    if(_tt_arch MATCHES "arm64|aarch64")
+      set(_tt_machine arm64)
+    endif()
+
     set(_tt_implib "${CMAKE_BINARY_DIR}/Qt6TaskTree.lib")
     add_custom_command(
       OUTPUT "${_tt_implib}"
       COMMAND powershell -NoProfile -ExecutionPolicy Bypass
-              -File "${CMAKE_SOURCE_DIR}/qmake/generate_qt6tasktree_implib.ps1"
-              -Dll "${_tt_dll}" -OutLib "${_tt_implib}"
+              -File "${PROJECT_SOURCE_DIR}/qmake/generate_qt6tasktree_implib.ps1"
+              -Dll "${_tt_dll}" -OutLib "${_tt_implib}" -Machine ${_tt_machine}
       DEPENDS "${_tt_dll}"
-              "${CMAKE_SOURCE_DIR}/qmake/generate_qt6tasktree_implib.ps1"
+              "${PROJECT_SOURCE_DIR}/qmake/generate_qt6tasktree_implib.ps1"
       COMMENT "Generating Qt6TaskTree import library"
       VERBATIM
     )
     add_custom_target(Qt6TaskTreeImplib DEPENDS "${_tt_implib}")
     add_dependencies(ArgPresets Qt6TaskTreeImplib)
     target_link_libraries(ArgPresets PRIVATE "${_tt_implib}")
+  endif()
+endif()
+
+# No import-lib step outside Windows. Headers alone do not satisfy the link.
+if(ARGPRESETS_TASKTREE_COMPAT AND NOT WIN32)
+  set(_tt_type "")
+  if(TARGET Qt6::TaskTree)
+    get_target_property(_tt_type Qt6::TaskTree TYPE)
+  endif()
+  if(NOT _tt_type OR _tt_type STREQUAL "INTERFACE_LIBRARY")
+    message(WARNING
+      "ArgPresets is using TaskTree compatibility headers, but no Qt6 TaskTree library is available to link. "
+      "Linking may fail with unresolved QtTaskTree symbols. "
+      "Install the Qt TaskTree module (Qt 6.11 or newer), or point CMAKE_PREFIX_PATH at a Qt prefix that provides Qt6TaskTree.")
   endif()
 endif()
 

@@ -4,6 +4,7 @@
 
 #include <QDialog>
 #include <QMap>
+#include <QPointer>
 #include <QString>
 
 QT_BEGIN_NAMESPACE
@@ -18,6 +19,8 @@ class QStackedWidget;
 class QVBoxLayout;
 QT_END_NAMESPACE
 
+namespace ProjectExplorer { class Project; }
+
 namespace ArgPresets::Internal {
 
 class TemplateFlowDialog final : public QDialog
@@ -25,7 +28,7 @@ class TemplateFlowDialog final : public QDialog
     Q_OBJECT
 
 public:
-    explicit TemplateFlowDialog(QWidget *parent = nullptr);
+    explicit TemplateFlowDialog(ProjectExplorer::Project *project, QWidget *parent = nullptr);
 
     // Empty store → Edit → Fill (skip Browse). Otherwise starts on Browse.
     bool run();
@@ -59,6 +62,7 @@ private:
     ArgTemplate selectedTemplate() const;
     QString selectedId() const;
 
+    QPointer<ProjectExplorer::Project> m_project;
     QStackedWidget *m_stack = nullptr;
 
     // Browse

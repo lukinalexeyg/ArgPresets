@@ -13,6 +13,7 @@ QT_END_NAMESPACE
 namespace ProjectExplorer {
 class ArgumentsAspect;
 class BuildConfiguration;
+class Project;
 }
 
 namespace ArgPresets::Internal {
@@ -37,6 +38,7 @@ public:
     void selectCustomAndClearArguments();
 
 private:
+    ProjectExplorer::Project *project() const;
     ProjectExplorer::ArgumentsAspect *argumentsAspect() const;
     QWidget *createControls();
     QWidget *createClearArgumentsButton();
@@ -53,6 +55,7 @@ private:
     void selectPresetById(const QString &id);
     bool placeOnArgumentsRow(QLayout *layout, QWidget *clearButton, QWidget *controls);
 
+    QPointer<ProjectExplorer::Project> m_project;
     QPointer<QComboBox> m_combo;
     QPointer<Utils::ExpandButton> m_clearButton;
     QPointer<QPushButton> m_saveButton;

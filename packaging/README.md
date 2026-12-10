@@ -15,14 +15,16 @@ git push -u origin main
 
 ## 2. Publish the binaries
 
-The workflow [`.github/workflows/build_cmake.yml`](../.github/workflows/build_cmake.yml) builds Qt Creator **21.0.0** / Qt **6.12.1** packages. Push a tag that matches the plugin `Version` (`21.0.0`):
+The workflow [`.github/workflows/build_cmake.yml`](../.github/workflows/build_cmake.yml) builds against Qt Creator **21.0.0** / Qt **6.12.1**. Archive names and the git tag use the plugin version (`ARGPRESETS_VERSION`, default **21.0.0**), which is the `Version` field in `ArgPresets.json`. Dependency versions in that file stay on the Creator version. `CompatVersion` stays the Creator compatibility version.
+
+Push a tag that matches the plugin version:
 
 ```bat
 git tag v21.0.0
 git push origin v21.0.0
 ```
 
-The release job attaches:
+The release job (`permissions: contents: write`, so the token can upload) attaches:
 
 - `ArgPresets-21.0.0-Windows-x64.7z`
 - `ArgPresets-21.0.0-Windows-arm64.7z`
@@ -30,6 +32,8 @@ The release job attaches:
 - `ArgPresets-21.0.0-Linux-arm64.7z`
 - `ArgPresets-21.0.0-macOS-universal.7z`
 - `ArgPresets.json` (plugin metadata; same on every platform)
+
+`21.0.0` in those names is `ARGPRESETS_VERSION`, not a second copy of the Creator version. To ship another plugin version, set `ARGPRESETS_VERSION` to the same value in `CMakeLists.txt` and in the workflow env, then tag `v` plus that value. `make_extension_json.py` reads `Version` from the generated metadata and expects `ArgPresets-<Version>-<platform>.7z` on the release `v<Version>`.
 
 Each `.7z` is an install prefix: `lib/qtcreator/plugins/` holds the plugin library. Qt Creator's **Extensions** mode installs that layout. A missing platform is simply absent from the registry entry; do not invent a hash for an archive that was not built.
 

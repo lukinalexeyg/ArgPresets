@@ -1,6 +1,8 @@
 add_qtc_plugin(ArgPresets
   SKIP_PCH
   SKIP_TRANSLATION
+  VERSION "${ARGPRESETS_VERSION}"
+  COMPAT_VERSION "${IDE_VERSION_COMPAT}"
   PLUGIN_CLASS ArgPresetsPlugin
   PLUGIN_DEPENDS
     QtCreator::Core

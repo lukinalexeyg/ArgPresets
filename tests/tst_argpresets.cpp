@@ -21,6 +21,12 @@ private slots:
     void expandValuesAndDefaults();
     void expandFlags();
     void expandMixed();
+    void parseRepeated();
+    void expandRepeated();
+    void defaultWithEquals();
+    void invalidNamesStayLiteral();
+    void quoteArgument();
+    void expandQuoted();
 
     void jsonRoundTrip();
     void jsonRoundTripEmpty();
@@ -139,6 +145,87 @@ void tst_ArgPresets::expandMixed()
          {QStringLiteral("password"), QStringLiteral("s3cret")}},
         {QStringLiteral("--test")});
     QCOMPARE(expanded, QStringLiteral("--api-host api --api-password s3cret --test"));
+}
+
+void tst_ArgPresets::parseRepeated()
+{
+    QList<Placeholder> placeholders
+        = TemplateEngine::parse(QStringLiteral("--a {host=h1} --b {host=h2} {?--x} {user} {?--x}"));
+    QCOMPARE(placeholders.size(), 3);
+    QCOMPARE(placeholders.at(0).name, QStringLiteral("host"));
+    QCOMPARE(placeholders.at(0).defaultValue, QStringLiteral("h1"));
+    QCOMPARE(placeholders.at(1).kind, Placeholder::Kind::OptionalFlag);
+    QCOMPARE(placeholders.at(1).name, QStringLiteral("--x"));
+    QCOMPARE(placeholders.at(2).name, QStringLiteral("user"));
+
+    // A later default fills in when the first occurrence has none.
+    placeholders = TemplateEngine::parse(QStringLiteral("{host} {host=h2}"));
+    QCOMPARE(placeholders.size(), 1);
+    QCOMPARE(placeholders.at(0).defaultValue, QStringLiteral("h2"));
+}
+
+void tst_ArgPresets::expandRepeated()
+{
+    const QString pattern = QStringLiteral("--a {host} --b {host} {?--x} mid {?--x} {u=d} {u=d}");
+    QCOMPARE(TemplateEngine::expand(pattern, {{QStringLiteral("host"), QStringLiteral("h")}},
+                                    {QStringLiteral("--x")}),
+             QStringLiteral("--a h --b h --x mid --x d d"));
+    QCOMPARE(TemplateEngine::expand(pattern, {{QStringLiteral("host"), QStringLiteral("h")}}, {}),
+             QStringLiteral("--a h --b h  mid  d d"));
+}
+
+void tst_ArgPresets::defaultWithEquals()
+{
+    const QList<Placeholder> placeholders
+        = TemplateEngine::parse(QStringLiteral("--url {url=http://x/?a=b&c=d}"));
+    QCOMPARE(placeholders.size(), 1);
+    QCOMPARE(placeholders.at(0).name, QStringLiteral("url"));
+    QCOMPARE(placeholders.at(0).defaultValue, QStringLiteral("http://x/?a=b&c=d"));
+    QCOMPARE(TemplateEngine::expand(QStringLiteral("--url {url=a=b}"), {}, {}),
+             QStringLiteral("--url a=b"));
+}
+
+void tst_ArgPresets::invalidNamesStayLiteral()
+{
+    const QString pattern = QStringLiteral("{1abc} {a-b} {} {?}");
+    QVERIFY(!TemplateEngine::looksLikeTemplate(pattern));
+    QVERIFY(TemplateEngine::parse(pattern).isEmpty());
+    QCOMPARE(TemplateEngine::expand(pattern, {}, {}), pattern);
+    QCOMPARE(TemplateEngine::expand(QStringLiteral("{1abc} {ok}"),
+                                    {{QStringLiteral("ok"), QStringLiteral("v")}}, {}),
+             QStringLiteral("{1abc} v"));
+}
+
+void tst_ArgPresets::quoteArgument()
+{
+    QCOMPARE(TemplateEngine::quoteArgument(QString()), QString());
+    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral("plain")), QStringLiteral("plain"));
+    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral(R"(C:\dir\)")),
+             QStringLiteral(R"(C:\dir\)"));
+    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral("a b")), QStringLiteral(R"("a b")"));
+    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral(R"(C:\Program Files\x)")),
+             QStringLiteral(R"("C:\Program Files\x")"));
+    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral("a\tb")), QStringLiteral("\"a\tb\""));
+    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral(R"(say "hi")")),
+             QStringLiteral(R"("say \"hi\"")"));
+    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral(R"(x"y)")), QStringLiteral(R"("x\"y")"));
+    // Trailing backslashes are doubled so they do not escape the closing quote.
+    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral(R"(C:\My Dir\)")),
+             QStringLiteral(R"("C:\My Dir\\")"));
+    // Backslashes preceding an embedded quote are doubled, plus one for the quote.
+    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral(R"(a\"b)")),
+             QStringLiteral(R"("a\\\"b")"));
+}
+
+void tst_ArgPresets::expandQuoted()
+{
+    const QString pattern = QStringLiteral("--p {path} --n {name=my app} --e {empty} {?--f}");
+    const QMap<QString, QString> values{{QStringLiteral("path"), QStringLiteral(R"(C:\Program Files\x)")},
+                                        {QStringLiteral("empty"), QString()}};
+    QCOMPARE(TemplateEngine::expand(pattern, values, {QStringLiteral("--f")}, true),
+             QStringLiteral(R"(--p "C:\Program Files\x" --n "my app" --e  --f)"));
+    QCOMPARE(TemplateEngine::expand(pattern, values, {QStringLiteral("--f")}),
+             QStringLiteral(R"(--p C:\Program Files\x --n my app --e  --f)"));
 }
 
 void tst_ArgPresets::jsonRoundTrip()

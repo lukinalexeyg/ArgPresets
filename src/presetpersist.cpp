@@ -12,11 +12,6 @@ QString newItemId()
     return QUuid::createUuid().toString(QUuid::WithoutBraces);
 }
 
-static QVariantMap entryToMap(const QVariant &entry)
-{
-    return entry.toMap();
-}
-
 static QVariantMap namedSettingsToMap(const QVariant &raw)
 {
     if (!raw.isValid() || raw.isNull())
@@ -46,7 +41,7 @@ static QList<Preset> presetsFromVariant(const QVariant &value)
     QList<Preset> result;
     const QVariantList list = value.toList();
     for (const QVariant &entry : list) {
-        const QVariantMap map = entryToMap(entry);
+        const QVariantMap map = entry.toMap();
         Preset preset;
         preset.id = map.value(QStringLiteral("id")).toString();
         preset.name = map.value(QStringLiteral("name")).toString();
@@ -136,7 +131,7 @@ QList<ArgTemplate> templatesFromVariant(const QVariant &value)
     QList<ArgTemplate> result;
     const QVariantList list = value.toList();
     for (const QVariant &entry : list) {
-        const QVariantMap map = entryToMap(entry);
+        const QVariantMap map = entry.toMap();
         ArgTemplate templ;
         templ.id = map.value(QStringLiteral("id")).toString();
         templ.name = map.value(QStringLiteral("name")).toString();

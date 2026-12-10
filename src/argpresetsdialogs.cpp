@@ -4,6 +4,8 @@
 
 #include <coreplugin/icore.h>
 
+#include <projectexplorer/project.h>
+
 #include <utils/theme/theme.h>
 #include <utils/utilsicons.h>
 
@@ -12,6 +14,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFontMetrics>
+#include <QGuiApplication>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -19,6 +22,7 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScreen>
 #include <QSize>
 #include <QSizePolicy>
 #include <QStyle>
@@ -29,11 +33,12 @@
 #include <functional>
 
 using namespace Core;
+using namespace ProjectExplorer;
 
 namespace ArgPresets::Internal::Dialogs {
 
 static const int kPresetDialogWidth = 720;
-// Help dialog: fixed 16:10 initial size (no document-height fitting).
+// Help dialog: 16:10 initial size, capped to 80% of the screen.
 static const int kHelpDialogWidth = 1280;
 static const int kHelpDialogHeight = 800;
 static const int kIconPx = 28;
@@ -162,11 +167,12 @@ static std::function<void()> makeValidator(QPushButton *ok,
     };
 }
 
-QString presetNameError(const QString &name, const QString &exceptId)
+QString presetNameError(Project *project, const QString &name, const QString &exceptId)
 {
     if (name.trimmed().isEmpty())
         return QStringLiteral("Preset name cannot be empty.");
-    if (auto *store = PresetStore::instance(); store && store->isPresetNameTaken(name, exceptId))
+    if (auto *store = PresetStore::instance();
+        store && store->isPresetNameTaken(project, name, exceptId))
         return QStringLiteral("A preset with this name already exists.");
     return {};
 }
@@ -210,6 +216,7 @@ bool confirmDelete(QWidget *parent, const QString &message)
 }
 
 bool promptPreset(QWidget *parent,
+                  Project *project,
                   const QString &title,
                   const QString &nameLabel,
                   const QString &exceptId,
@@ -237,8 +244,8 @@ bool promptPreset(QWidget *parent,
     layout->addWidget(buttons);
 
     const auto apply = makeValidator(buttons->button(QDialogButtonBox::Ok), error,
-                                     [nameEdit, exceptId] {
-                                         return presetNameError(nameEdit->text(), exceptId);
+                                     [nameEdit, project, exceptId] {
+                                         return presetNameError(project, nameEdit->text(), exceptId);
                                      });
     QObject::connect(nameEdit, &QLineEdit::textChanged, &dialog, [apply](const QString &) { apply(); });
 
@@ -253,7 +260,7 @@ bool promptPreset(QWidget *parent,
         return false;
     *name = nameEdit->text().trimmed();
     *arguments = argsEdit->toPlainText();
-    return presetNameError(*name, exceptId).isEmpty();
+    return presetNameError(project, *name, exceptId).isEmpty();
 }
 
 static QString helpHtml()
@@ -342,6 +349,11 @@ static QString helpHtml()
     html += QStringLiteral("<li>")
             + QStringLiteral("Placeholder names containing password, passwd, secret, or token use a hidden field "
                      "with an eye button to show or hide the value.")
+            + QStringLiteral("</li><li>")
+            + QStringLiteral("A name used more than once gets a single field and is replaced everywhere.")
+            + QStringLiteral("</li><li>")
+            + QStringLiteral("Text values containing spaces or double quotes are wrapped in double quotes "
+                     "automatically (embedded quotes become \\\"). Other values and flags are inserted unchanged.")
             + QStringLiteral("</li></ul>");
     html += QStringLiteral("<h3>") + QStringLiteral("Export / Import") + QStringLiteral("</h3>");
     html += QStringLiteral("<p>")
@@ -404,7 +416,13 @@ void showHelp(QWidget *parent)
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     layout->addWidget(buttons);
 
-    dialog.resize(kHelpDialogWidth, kHelpDialogHeight);
+    QSize size(kHelpDialogWidth, kHelpDialogHeight);
+    QScreen *screen = host && host->screen() ? host->screen() : QGuiApplication::primaryScreen();
+    if (screen) {
+        const QSize available = screen->availableGeometry().size();
+        size = size.boundedTo(QSize(available.width() * 8 / 10, available.height() * 8 / 10));
+    }
+    dialog.resize(size.expandedTo(dialog.minimumSize()));
     dialog.exec();
 }
 

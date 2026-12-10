@@ -1,9 +1,14 @@
 name: Build plugin
 
-on: [push]
+on:
+  push:
+  pull_request:
 
 env:
   PLUGIN_NAME: ArgPresets
+  # Plugin metadata Version. Archive names use this. The v* tag should match it.
+  # QT_CREATOR_VERSION is only the Creator this plugin is built against.
+  ARGPRESETS_VERSION: "21.0.0"
   QT_VERSION: 6.12.1
   QT_CREATOR_VERSION: 21.0.0
   MACOS_DEPLOYMENT_TARGET: "11.0"
@@ -54,7 +59,7 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-    - name: Checkout submodules
+    - name: Compute release tag
       id: git
       shell: cmake -P {0}
       run: |
@@ -65,7 +70,7 @@ jobs:
         endif()
 
     - name: Download Ninja and CMake
-      uses: lukka/get-cmake@latest
+      uses: lukka/get-cmake@v3.29.6
       with:
         cmakeVersion: ${{ env.CMAKE_VERSION }}
         ninjaVersion: ${{ env.NINJA_VERSION }}
@@ -249,27 +254,92 @@ jobs:
           COMMAND python
             -u
             "${qtc_path}/${build_plugin_py}"
-            --name "$ENV{PLUGIN_NAME}-$ENV{QT_CREATOR_VERSION}-${{ matrix.config.artifact }}"
+            --name "$ENV{PLUGIN_NAME}-$ENV{ARGPRESETS_VERSION}-${{ matrix.config.artifact }}"
             --src .
             --build build
             --qt-path "${{ steps.qt.outputs.qt_dir }}"
             --qtc-path "${qtc_path}"
             --output-path "$ENV{GITHUB_WORKSPACE}"
+            --add-config=-DARGPRESETS_VERSION=$ENV{ARGPRESETS_VERSION}
             --no-sbom
           RESULT_VARIABLE result
+          OUTPUT_VARIABLE output
+          ERROR_VARIABLE error_output
+          ECHO_OUTPUT_VARIABLE
+          ECHO_ERROR_VARIABLE
         )
         if (NOT result EQUAL 0)
-          string(REGEX MATCH "FAILED:.*$" error_message "${output}")
-          string(REPLACE "\\n" "%0A" error_message "${error_message}")
+          set(combined "${output}${error_output}")
+          string(REGEX MATCH "FAILED:.*$" error_message "${combined}")
+          string(REPLACE "\n" "%0A" error_message "${error_message}")
           message("::error::${error_message}")
           message(FATAL_ERROR "Build failed")
+        endif()
+
+    - name: Test
+      if: matrix.config.platform == 'linux_x64'
+      shell: cmake -P {0}
+      run: |
+        set(ENV{CC} "${{ matrix.config.cc }}")
+        set(ENV{CXX} "${{ matrix.config.cxx }}")
+
+        set(qt_dir "${{ steps.qt.outputs.qt_dir }}")
+        set(qtc_path "${{ steps.qt_creator.outputs.path }}")
+        if (EXISTS "${qtc_path}/Qt Creator.sdk")
+          set(qtc_path "${qtc_path}/Qt Creator.sdk")
+        endif()
+
+        set(prefix "${qt_dir};${qtc_path}")
+        execute_process(
+          COMMAND ${CMAKE_COMMAND}
+            -S "$ENV{GITHUB_WORKSPACE}"
+            -B "$ENV{GITHUB_WORKSPACE}/build-tests"
+            -G Ninja
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo
+            -DWITH_TESTS=ON
+            "-DARGPRESETS_VERSION=$ENV{ARGPRESETS_VERSION}"
+            "-DCMAKE_PREFIX_PATH=${prefix}"
+          RESULT_VARIABLE result
+          OUTPUT_VARIABLE command_log
+          ERROR_VARIABLE command_err
+          ECHO_OUTPUT_VARIABLE
+          ECHO_ERROR_VARIABLE
+        )
+        if (NOT result EQUAL 0)
+          message(FATAL_ERROR "Test configure failed")
+        endif()
+
+        execute_process(
+          COMMAND ${CMAKE_COMMAND} --build "$ENV{GITHUB_WORKSPACE}/build-tests" --target tst_argpresets
+          RESULT_VARIABLE result
+          OUTPUT_VARIABLE command_log
+          ERROR_VARIABLE command_err
+          ECHO_OUTPUT_VARIABLE
+          ECHO_ERROR_VARIABLE
+        )
+        if (NOT result EQUAL 0)
+          message(FATAL_ERROR "Test build failed")
+        endif()
+
+        find_program(CTEST_EXECUTABLE ctest REQUIRED)
+        execute_process(
+          COMMAND "${CTEST_EXECUTABLE}" --output-on-failure
+          WORKING_DIRECTORY "$ENV{GITHUB_WORKSPACE}/build-tests"
+          RESULT_VARIABLE result
+          OUTPUT_VARIABLE command_log
+          ERROR_VARIABLE command_err
+          ECHO_OUTPUT_VARIABLE
+          ECHO_ERROR_VARIABLE
+        )
+        if (NOT result EQUAL 0)
+          message(FATAL_ERROR "Tests failed")
         endif()
 
     - name: Upload
       uses: actions/upload-artifact@v4
       with:
-        path: ./${{ env.PLUGIN_NAME }}-${{ env.QT_CREATOR_VERSION }}-${{ matrix.config.artifact }}.7z
-        name: ${{ env.PLUGIN_NAME}}-${{ env.QT_CREATOR_VERSION }}-${{ matrix.config.artifact }}.7z
+        path: ./${{ env.PLUGIN_NAME }}-${{ env.ARGPRESETS_VERSION }}-${{ matrix.config.artifact }}.7z
+        name: ${{ env.PLUGIN_NAME }}-${{ env.ARGPRESETS_VERSION }}-${{ matrix.config.artifact }}.7z
 
     # The json is the same for all platforms, but we need to save one
     - name: Upload plugin json
@@ -284,6 +354,8 @@ jobs:
     if: contains(github.ref, 'tags/v')
     runs-on: ubuntu-latest
     needs: [build]
+    permissions:
+      contents: write
 
     steps:
     - name: Download artifacts
@@ -304,10 +376,10 @@ jobs:
       with:
         tag_name: v${{ needs.build.outputs.tag }}
         files: |
-          release/${{ env.PLUGIN_NAME}}-${{ env.QT_CREATOR_VERSION }}-Linux-arm64.7z
-          release/${{ env.PLUGIN_NAME}}-${{ env.QT_CREATOR_VERSION }}-Linux-x64.7z
-          release/${{ env.PLUGIN_NAME}}-${{ env.QT_CREATOR_VERSION }}-macOS-universal.7z
-          release/${{ env.PLUGIN_NAME}}-${{ env.QT_CREATOR_VERSION }}-Windows-arm64.7z
-          release/${{ env.PLUGIN_NAME}}-${{ env.QT_CREATOR_VERSION }}-Windows-x64.7z
+          release/${{ env.PLUGIN_NAME }}-${{ env.ARGPRESETS_VERSION }}-Linux-arm64.7z
+          release/${{ env.PLUGIN_NAME }}-${{ env.ARGPRESETS_VERSION }}-Linux-x64.7z
+          release/${{ env.PLUGIN_NAME }}-${{ env.ARGPRESETS_VERSION }}-macOS-universal.7z
+          release/${{ env.PLUGIN_NAME }}-${{ env.ARGPRESETS_VERSION }}-Windows-arm64.7z
+          release/${{ env.PLUGIN_NAME }}-${{ env.ARGPRESETS_VERSION }}-Windows-x64.7z
         draft: false
         prerelease: false

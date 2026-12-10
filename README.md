@@ -15,6 +15,7 @@ There is no stock Qt Creator extension for this. Cloning a Run Configuration dup
 | Menu | **Tools → Argument Presets**: Open Run Settings (Alt+Shift+A), Export Presets…, Import Presets…, Help |
 | Settings key | `ArgPresets` |
 | Qt Creator | **21.0.0** |
+| Plugin version | **21.0.0** (`ARGPRESETS_VERSION`; archive names and the `v*` release tag) |
 | Qt | **6.12.1**, same ABI as that Creator build |
 
 An entry in the [Qt Creator extension registry](https://github.com/qt-creator/extension-registry) lives at `registry/lukinalexeyg.argpresets`. How to cut a release and open that pull request is in [packaging/README.md](packaging/README.md).
@@ -28,7 +29,7 @@ The primary UI sits on **Projects → Run Settings**, next to **Command line arg
 - **Edit** — change the selected named preset (name + arguments); disabled for `(custom)`
 - **Duplicate** — copy the selected named preset with a unique name
 - **Delete** — remove the selected named preset
-- **Export** — write this project's named presets to a JSON file (`name` + `arguments` only)
+- **Export** — write this project's named presets to a JSON file (`name` + `arguments` only). The save dialog starts in Documents, not in the project tree, because arguments may contain secrets in plain text
 - **Import** — merge a JSON file into this project (fresh ids; duplicate names get a numeric suffix)
 - **Use template** — unified dialog: browse / create / duplicate / edit a template, fill `{placeholders}`, write the result into Arguments
 - **Help** — same text as **Tools → Argument Presets → Help** (also **Help → About Plugins** when ArgPresets is selected)
@@ -51,6 +52,9 @@ A template is a pattern, not a ready-made argument line. **Use template** opens 
 - `{name=default}` — text field with default
 - `{?--flag}` — checkbox; inserts `--flag` when checked
 - names containing `password` / `passwd` / `secret` / `token` use a password echo mode with an eye toggle
+- a name used more than once shows a single field (first occurrence; a later default fills in if the first has none) and every occurrence is replaced
+- text values that contain whitespace or a `"` are wrapped in double quotes, with `\"` for embedded quotes (and backslashes before a quote doubled); e.g. `C:\Program Files\x` becomes `"C:\Program Files\x"`. Other values are inserted unchanged. Flags are inserted as-is, so quote them yourself inside the flag if needed. If a pattern already quotes a placeholder (`"{path}"`), do not rely on automatic quoting for values with spaces.
+- invalid names such as `{1abc}` stay literal text
 
 ## Prerequisites
 
@@ -76,14 +80,16 @@ cmake --build build
 
 Without Ninja, use JOM or the Visual Studio generator, still **RelWithDebInfo** or **Release**.
 
-`add_qtc_plugin(ArgPresets)` links `QtCreator::Core` and `QtCreator::ProjectExplorer`. The plugin JSON is generated from `src/ArgPresets.json.in` (`${IDE_VERSION}` / `${IDE_VERSION_COMPAT}` / `${IDE_PLUGIN_DEPENDENCIES}`).
+`add_qtc_plugin(ArgPresets)` links `QtCreator::Core` and `QtCreator::ProjectExplorer`. The plugin JSON is generated from `src/ArgPresets.json.in`. `Version` is `${ARGPRESETS_VERSION}` (CMake cache, default **21.0.0**; override with `-DARGPRESETS_VERSION=`). `CompatVersion` stays `${IDE_VERSION_COMPAT}`. Dependency versions stay the Qt Creator `${IDE_VERSION}` via `${IDE_PLUGIN_DEPENDENCIES}`. Source paths use `PROJECT_SOURCE_DIR`, so this tree can be configured as a CMake subproject.
 
 Creator 21's `Utils` library and several ProjectExplorer headers depend on **Qt TaskTree**. The official Creator package ships `Qt6TaskTree` next to the Creator binary. If the Qt kit does not ship the TaskTree CMake package, this project:
 
 - defines an imported `Qt6::TaskTree` target so CMake can configure
-- uses the header shims in `third_party/qt-tasktree-compat` and fetches [qt/qttasktree](https://github.com/qt/qttasktree) tag **6.12.1** into gitignored `third_party/qttasktree`
+- uses the header shims in `third_party/qt-tasktree-compat` and fetches [qt/qttasktree](https://github.com/qt/qttasktree) tag **6.12.1** into gitignored `third_party/qttasktree` (headers only; that project is not added as a subdirectory)
 
-Those upstream sources stay under their own Qt license. They are not part of this MIT tree. The TaskTree library itself is still the one shipped with Qt Creator; the fetch is headers only.
+Those upstream sources stay under their own Qt license. They are not part of this MIT tree. The TaskTree library itself is still the one shipped with Qt Creator.
+
+On Windows, CMake generates an import library from `Qt6TaskTree.dll` for the target architecture (`x64` or `arm64`). On other platforms, if compatibility mode is on and no TaskTree library is available, CMake warns that linking may fail with unresolved QtTaskTree symbols. Install the Qt TaskTree module (Qt 6.11+) or point `CMAKE_PREFIX_PATH` at a Qt prefix that provides it.
 
 The plugin library is:
 
@@ -115,7 +121,7 @@ qmake ArgPresets.pro
 jom
 ```
 
-`DESTDIR` is the qmake build directory, so the DLL is ready for `-pluginpath`. JSON comes from `src/ArgPresets.json.qmake.in`.
+`DESTDIR` is the qmake build directory, so the DLL is ready for `-pluginpath`. JSON is generated from the same `src/ArgPresets.json.in`. `ARGPRESETS_VERSION` defaults to 21.0.0 (`qmake ARGPRESETS_VERSION=1.2.0` overrides it). The Windows import library is built with `-Machine x64` or `-Machine arm64`, taken from `QMAKE_TARGET.arch` or `QT_ARCH`.
 
 qmake also needs the TaskTree headers under `third_party/qttasktree`. Configuring CMake once fetches them; otherwise:
 
@@ -143,4 +149,4 @@ If the plugin does not load: kit mismatch (Qt version / MSVC vs MinGW / Debug vs
 
 ## Continuous integration
 
-[`.github/workflows/build_cmake.yml`](.github/workflows/build_cmake.yml) builds the installable `.7z` archives for Windows, Linux, and macOS. Tag `v21.0.0` publishes them as a GitHub release. Those archives are the files the extension registry links to.
+[`.github/workflows/build_cmake.yml`](.github/workflows/build_cmake.yml) builds the installable `.7z` archives for Windows, Linux, and macOS on every push and pull request. Archive names use the plugin version: `ArgPresets-<ARGPRESETS_VERSION>-<platform>.7z` (default `21.0.0`). The Linux x64 job also configures with `-DWITH_TESTS=ON` and runs `ctest`. Tag `v<ARGPRESETS_VERSION>` (default `v21.0.0`) publishes those archives as a GitHub release. They are the files the extension registry links to.

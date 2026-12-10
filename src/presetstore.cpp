@@ -12,6 +12,8 @@
 #include <utils/store.h>
 
 #include <QCollator>
+#include <QJsonDocument>
+#include <QJsonParseError>
 #include <QVariant>
 
 #include <algorithm>
@@ -22,7 +24,11 @@ using namespace Utils;
 
 namespace ArgPresets::Internal {
 
+Q_LOGGING_CATEGORY(argPresetsLog, "qtc.argpresets", QtWarningMsg)
+
 PresetStore *PresetStore::s_instance = nullptr;
+
+static const char kTemplatesJsonCorruptKey[] = "TemplatesJson.corrupt";
 
 // Flatten Qt Creator Store values so JSON persist helpers can read older .user files.
 static QVariant storeAwarePayload(const QVariant &raw)
@@ -61,14 +67,15 @@ PresetStore::PresetStore(QObject *parent)
     loadTemplates();
 
     connect(ProjectManager::instance(), &ProjectManager::startupProjectChanged,
-            this, [this](Project *project) { setProject(project); });
+            this, [this](Project *project) { setStartupProject(project); });
     connect(ProjectManager::instance(), &ProjectManager::aboutToRemoveProject,
             this, [this](Project *project) {
-                if (project == m_project)
-                    setProject(nullptr);
+                if (project == m_startupProject)
+                    setStartupProject(nullptr);
+                dropProject(project);
             });
 
-    setProject(ProjectManager::startupProject());
+    m_startupProject = ProjectManager::startupProject();
 }
 
 PresetStore::~PresetStore()
@@ -77,14 +84,20 @@ PresetStore::~PresetStore()
         s_instance = nullptr;
 }
 
-Project *PresetStore::project() const
+Project *PresetStore::startupProject() const
 {
-    return m_project;
+    return m_startupProject;
 }
 
-QList<Preset> PresetStore::presetsSortedByName() const
+QList<Preset> PresetStore::presets(Project *project)
 {
-    QList<Preset> result = m_presets;
+    const ProjectState *s = state(project);
+    return s ? s->presets : QList<Preset>{};
+}
+
+QList<Preset> PresetStore::presetsSortedByName(Project *project)
+{
+    QList<Preset> result = presets(project);
     QCollator collator;
     collator.setCaseSensitivity(Qt::CaseInsensitive);
     std::sort(result.begin(), result.end(), [&collator](const Preset &a, const Preset &b) {
@@ -93,92 +106,94 @@ QList<Preset> PresetStore::presetsSortedByName() const
     return result;
 }
 
-Preset PresetStore::presetById(const QString &id) const
+Preset PresetStore::presetById(Project *project, const QString &id)
 {
-    const int index = presetIndexById(id);
-    return index >= 0 ? m_presets.at(index) : Preset{};
+    const ProjectState *s = state(project);
+    const int index = presetIndexById(project, id);
+    return s && index >= 0 ? s->presets.at(index) : Preset{};
 }
 
-int PresetStore::presetIndexById(const QString &id) const
+int PresetStore::presetIndexById(Project *project, const QString &id)
 {
-    if (id.isEmpty())
+    const ProjectState *s = state(project);
+    if (!s || id.isEmpty())
         return -1;
-    for (int i = 0; i < m_presets.size(); ++i) {
-        if (m_presets.at(i).id == id)
+    for (int i = 0; i < s->presets.size(); ++i) {
+        if (s->presets.at(i).id == id)
             return i;
     }
     return -1;
 }
 
-Preset PresetStore::presetMatchingArguments(const QString &arguments) const
+bool PresetStore::isPresetNameTaken(Project *project, const QString &name, const QString &exceptId)
 {
-    for (const Preset &preset : m_presets) {
-        if (preset.arguments == arguments)
-            return preset;
-    }
-    return {};
+    const ProjectState *s = state(project);
+    return s && isNameTaken(name, exceptId, s->presets);
 }
 
-bool PresetStore::isPresetNameTaken(const QString &name, const QString &exceptId) const
+QString PresetStore::uniquePresetName(Project *project, const QString &desiredName)
 {
-    return isNameTaken(name, exceptId, m_presets);
+    const ProjectState *s = state(project);
+    return uniqueItemName(desiredName, s ? s->presets : QList<Preset>{});
 }
 
-QString PresetStore::uniquePresetName(const QString &desiredName) const
+QString PresetStore::addPreset(Project *project, const QString &name, const QString &arguments)
 {
-    return uniqueItemName(desiredName, m_presets);
-}
-
-QString PresetStore::addPreset(const QString &name, const QString &arguments)
-{
-    if (!m_project || name.trimmed().isEmpty() || isPresetNameTaken(name))
+    ProjectState *s = state(project);
+    if (!s || name.trimmed().isEmpty() || isNameTaken(name, {}, s->presets))
         return {};
 
     Preset preset;
     preset.id = newItemId();
     preset.name = name.trimmed();
     preset.arguments = arguments;
-    m_presets.append(preset);
-    saveToProject(true);
-    emit presetsChanged();
+    s->presets.append(preset);
+    saveToProject(project, true);
+    emit presetsChanged(project);
     return preset.id;
 }
 
-int PresetStore::mergeImportedPresets(const QList<Preset> &incoming)
+int PresetStore::mergeImportedPresets(Project *project, const QList<Preset> &incoming)
 {
-    if (!m_project || incoming.isEmpty())
+    ProjectState *s = state(project);
+    if (!s || incoming.isEmpty())
         return 0;
 
-    const QList<Preset> added = presetsPreparedForImport(m_presets, incoming);
+    const QList<Preset> added = presetsPreparedForImport(s->presets, incoming);
     if (added.isEmpty())
         return 0;
 
-    m_presets += added;
-    saveToProject(true);
-    emit presetsChanged();
+    s->presets += added;
+    saveToProject(project, true);
+    emit presetsChanged(project);
     return added.size();
 }
 
-bool PresetStore::updatePreset(const QString &id, const QString &name, const QString &arguments)
+bool PresetStore::updatePreset(Project *project,
+                               const QString &id,
+                               const QString &name,
+                               const QString &arguments)
 {
-    const int index = presetIndexById(id);
-    if (index < 0 || name.trimmed().isEmpty() || isPresetNameTaken(name, id))
+    ProjectState *s = state(project);
+    const int index = presetIndexById(project, id);
+    if (!s || index < 0 || name.trimmed().isEmpty() || isNameTaken(name, id, s->presets))
         return false;
-    m_presets[index].name = name.trimmed();
-    m_presets[index].arguments = arguments;
-    saveToProject(true);
-    emit presetsChanged();
+    s->presets[index].name = name.trimmed();
+    s->presets[index].arguments = arguments;
+    saveToProject(project, true);
+    emit presetsChanged(project);
     return true;
 }
 
-bool PresetStore::removePreset(const QString &id)
+bool PresetStore::removePreset(Project *project, const QString &id)
 {
-    const int index = presetIndexById(id);
-    if (index < 0)
+    ProjectState *s = state(project);
+    const int index = presetIndexById(project, id);
+    if (!s || index < 0)
         return false;
-    m_presets.removeAt(index);
-    saveToProject(true);
-    emit presetsChanged();
+    s->presets.removeAt(index);
+    saveToProject(project, true);
+    emit presetsChanged(project);
     return true;
 }
 
@@ -241,72 +256,84 @@ bool PresetStore::removeTemplate(const QString &id)
 
 void PresetStore::saveAll()
 {
-    saveToProject(true);
+    const QList<Project *> projects = m_states.keys();
+    for (Project *project : projects)
+        saveToProject(project, true);
     saveTemplates();
 }
 
-void PresetStore::setProject(Project *project)
-{
-    if (m_project == project)
-        return;
-    if (m_project) {
-        saveToProject(true);
-        unbindProject();
-    }
-    m_project = project;
-    bindProject(m_project);
-    loadFromProject();
-    emit projectChanged();
-    emit presetsChanged();
-}
-
-void PresetStore::bindProject(Project *project)
+PresetStore::ProjectState *PresetStore::state(Project *project)
 {
     if (!project)
-        return;
-    connect(project, &Project::aboutToSaveSettings, this, [this] { saveToProject(false); });
-    connect(project, &Project::settingsLoaded, this, [this] {
-        if (m_savingProject)
-            return;
-        loadFromProject();
-        emit presetsChanged();
+        return nullptr;
+
+    auto it = m_states.find(project);
+    if (it != m_states.end())
+        return &it.value();
+
+    it = m_states.insert(project, ProjectState{});
+    loadFromProject(project, &it.value());
+
+    connect(project, &Project::aboutToSaveSettings, this, [this, project] {
+        saveToProject(project, false);
     });
+    connect(project, &Project::settingsLoaded, this, [this, project] {
+        auto found = m_states.find(project);
+        if (found == m_states.end() || found->saving)
+            return;
+        loadFromProject(project, &found.value());
+        emit presetsChanged(project);
+    });
+    connect(project, &QObject::destroyed, this, [this, project] { m_states.remove(project); });
+
+    return &it.value();
 }
 
-void PresetStore::unbindProject()
+void PresetStore::setStartupProject(Project *project)
 {
-    if (!m_project)
+    if (m_startupProject == project)
         return;
-    disconnect(m_project, nullptr, this, nullptr);
+    m_startupProject = project;
+    emit startupProjectChanged();
 }
 
-void PresetStore::loadFromProject()
+void PresetStore::dropProject(Project *project)
 {
-    m_presets.clear();
-    if (!m_project)
+    if (!m_states.contains(project))
         return;
-    m_presets = presetsFromNamedSettings(
-        storeAwarePayload(m_project->namedSettings(Constants::PROJECT_SETTINGS_KEY)));
+    saveToProject(project, true);
+    disconnect(project, nullptr, this, nullptr);
+    m_states.remove(project);
 }
 
-void PresetStore::saveToProject(bool writeUserFile)
+void PresetStore::loadFromProject(Project *project, ProjectState *state)
 {
-    if (!m_project || m_savingProject)
+    state->presets = presetsFromNamedSettings(
+        storeAwarePayload(project->namedSettings(Constants::PROJECT_SETTINGS_KEY)));
+}
+
+void PresetStore::saveToProject(Project *project, bool writeUserFile)
+{
+    auto it = m_states.find(project);
+    if (it == m_states.end() || it->saving)
         return;
 
-    m_project->setNamedSettings(Constants::PROJECT_SETTINGS_KEY, presetsToJsonString(m_presets));
+    project->setNamedSettings(Constants::PROJECT_SETTINGS_KEY, presetsToJsonString(it->presets));
 
     if (!writeUserFile)
         return;
 
-    m_savingProject = true;
-    m_project->saveSettings();
-    m_savingProject = false;
+    it->saving = true;
+    project->saveSettings();
+    it = m_states.find(project);
+    if (it != m_states.end())
+        it->saving = false;
 }
 
 void PresetStore::loadTemplates()
 {
     m_templates.clear();
+    m_corruptTemplatesJson.clear();
     QtcSettings *settings = ICore::settings();
     if (!settings)
         return;
@@ -314,9 +341,19 @@ void PresetStore::loadTemplates()
     settings->withGroup(Constants::SETTINGS_GROUP, [this](QtcSettings *s) {
         const QString json = s->value(Constants::SETTINGS_TEMPLATES_JSON).toString();
         if (!json.isEmpty()) {
-            m_templates = templatesFromJsonString(json);
-            if (!m_templates.isEmpty() || json.trimmed() == QLatin1String("[]"))
-                return;
+            QJsonParseError parseError;
+            const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8(), &parseError);
+            if (parseError.error != QJsonParseError::NoError || !doc.isArray()) {
+                // Keep the raw value; saveTemplates() backs it up before overwriting.
+                m_corruptTemplatesJson = json;
+                qCWarning(argPresetsLog)
+                    << "Templates JSON could not be parsed and will be backed up on the next save:"
+                    << parseError.errorString();
+            } else {
+                m_templates = templatesFromJsonString(json);
+                if (!m_templates.isEmpty() || json.trimmed() == QLatin1String("[]"))
+                    return;
+            }
         }
 
         if (m_templates.isEmpty()) {
@@ -348,6 +385,11 @@ void PresetStore::saveTemplates()
         return;
 
     settings->withGroup(Constants::SETTINGS_GROUP, [this](QtcSettings *s) {
+        if (!m_corruptTemplatesJson.isEmpty()) {
+            if (!s->contains(kTemplatesJsonCorruptKey))
+                s->setValue(kTemplatesJsonCorruptKey, m_corruptTemplatesJson);
+            m_corruptTemplatesJson.clear();
+        }
         s->remove(Constants::SETTINGS_TEMPLATES);
         s->setValue(Constants::SETTINGS_TEMPLATES_JSON, templatesToJsonString(m_templates));
     });

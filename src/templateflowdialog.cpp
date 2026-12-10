@@ -5,6 +5,8 @@
 #include "presetstore.h"
 #include "templateengine.h"
 
+#include <projectexplorer/project.h>
+
 #include <utils/theme/theme.h>
 
 #include <QCheckBox>
@@ -67,8 +69,9 @@ QPlainTextEdit *makePatternEdit(QWidget *parent, const QString &text)
 
 } // namespace
 
-TemplateFlowDialog::TemplateFlowDialog(QWidget *parent)
+TemplateFlowDialog::TemplateFlowDialog(ProjectExplorer::Project *project, QWidget *parent)
     : QDialog(parent)
+    , m_project(project)
 {
     setWindowTitle(QStringLiteral("Use Template"));
     setModal(true);
@@ -141,7 +144,7 @@ TemplateFlowDialog::TemplateFlowDialog(QWidget *parent)
     m_patternEdit = makePatternEdit(m_editPage, {});
     editLayout->addWidget(m_patternEdit, 1);
     auto *editHint = new QLabel(
-        QStringLiteral("{name}, {name=default}, {?--flag}. Names containing password/passwd/secret/token are masked."),
+        QStringLiteral("{name}, {name=default}, {?--flag}. Repeated names share one field. Values with spaces or quotes are quoted automatically. Names containing password/passwd/secret/token are masked."),
         m_editPage);
     editHint->setWordWrap(true);
     editLayout->addWidget(editHint);
@@ -241,7 +244,7 @@ QString TemplateFlowDialog::resultArguments() const
         if (it.value()->isChecked())
             flags.insert(it.key());
     }
-    return TemplateEngine::expand(m_fillPattern, values, flags);
+    return TemplateEngine::expand(m_fillPattern, values, flags, true);
 }
 
 bool TemplateFlowDialog::saveAsPresetRequested() const
@@ -442,7 +445,7 @@ void TemplateFlowDialog::backFromFill()
 
 void TemplateFlowDialog::acceptFill()
 {
-    if (m_saveAsPreset->isChecked() && !Dialogs::presetNameError(presetName()).isEmpty())
+    if (m_saveAsPreset->isChecked() && !Dialogs::presetNameError(m_project, presetName()).isEmpty())
         return;
     accept();
 }
@@ -487,7 +490,7 @@ void TemplateFlowDialog::rebuildFill(const ArgTemplate &templ)
 
 void TemplateFlowDialog::updateFillOkState()
 {
-    const QString msg = m_saveAsPreset->isChecked() ? Dialogs::presetNameError(presetName())
+    const QString msg = m_saveAsPreset->isChecked() ? Dialogs::presetNameError(m_project, presetName())
                                                     : QString();
     m_fillError->setText(msg);
     m_fillOkButton->setEnabled(msg.isEmpty());

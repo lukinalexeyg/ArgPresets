@@ -16,6 +16,8 @@
 #include <QFileDialog>
 #include <QJsonDocument>
 #include <QJsonParseError>
+#include <QSaveFile>
+#include <QStandardPaths>
 #include <QUrl>
 #include <QWidget>
 
@@ -34,37 +36,44 @@ static QString presetsFileFilter()
     return QStringLiteral("JSON files (*.json);;All files (*)");
 }
 
-static QString defaultPresetsDirectory()
+static Project *targetProject(Project *project)
 {
-    if (auto *store = PresetStore::instance()) {
-        if (Project *project = store->project())
-            return project->projectDirectory().toUserOutput();
-    }
-    return {};
+    if (project)
+        return project;
+    auto *store = PresetStore::instance();
+    return store ? store->startupProject() : nullptr;
 }
 
+static QString defaultImportDirectory(Project *project)
+{
+    return project ? project->projectDirectory().toUserOutput() : QString();
+}
+
+// Exports may contain plaintext secrets: do not default into the project tree,
+// where the file could be committed by accident.
 static QString defaultExportPath()
 {
-    const QString dir = defaultPresetsDirectory();
     const QString name = QStringLiteral("argpresets.json");
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     if (dir.isEmpty())
         return name;
     return dir + QLatin1Char('/') + name;
 }
 
-bool pickAndFillTemplate(QString *outArguments, QWidget *parent)
+bool pickAndFillTemplate(QString *outArguments, QWidget *parent, Project *project)
 {
     if (!outArguments)
         return false;
 
-    TemplateFlowDialog dialog(dialogParent(parent));
+    project = targetProject(project);
+    TemplateFlowDialog dialog(project, dialogParent(parent));
     if (!dialog.run())
         return false;
 
     *outArguments = dialog.resultArguments();
     if (dialog.saveAsPresetRequested()) {
-        if (auto *store = PresetStore::instance())
-            store->addPreset(dialog.presetName(), *outArguments);
+        if (auto *store = PresetStore::instance(); store && project)
+            store->addPreset(project, dialog.presetName(), *outArguments);
     }
     return true;
 }
@@ -79,18 +88,20 @@ void showRunSettings()
     }
 }
 
-void exportPresets(QWidget *parent)
+void exportPresets(QWidget *parent, Project *project)
 {
     QWidget *dlgParent = dialogParent(parent);
     auto *store = PresetStore::instance();
-    if (!store || !store->project()) {
+    project = targetProject(project);
+    if (!store || !project) {
         Dialogs::showInformation(dlgParent,
                                  QStringLiteral("Argument Presets"),
                                  QStringLiteral("Open a project first, then use Export from "
                                         "Projects → Run Settings or Tools → Argument Presets."));
         return;
     }
-    if (store->presets().isEmpty()) {
+    const QList<Preset> presets = store->presets(project);
+    if (presets.isEmpty()) {
         Dialogs::showInformation(dlgParent,
                                  QStringLiteral("Argument Presets"),
                                  QStringLiteral("Nothing to export. Save a named preset first "
@@ -105,8 +116,8 @@ void exportPresets(QWidget *parent)
     if (path.isEmpty())
         return;
 
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
         Dialogs::showWarning(dlgParent,
                              QStringLiteral("Argument Presets"),
                              QStringLiteral("Could not write presets to \"%1\".").arg(path));
@@ -114,8 +125,8 @@ void exportPresets(QWidget *parent)
     }
 
     // Export omits ids — they are project-internal only. Import assigns new ones.
-    const QByteArray json = presetsToJsonString(store->presets(), true, false).toUtf8();
-    if (file.write(json) != json.size()) {
+    const QByteArray json = presetsToJsonString(presets, true, false).toUtf8();
+    if (file.write(json) != json.size() || !file.commit()) {
         Dialogs::showWarning(dlgParent,
                              QStringLiteral("Argument Presets"),
                              QStringLiteral("Could not write presets to \"%1\".").arg(path));
@@ -123,11 +134,12 @@ void exportPresets(QWidget *parent)
     }
 }
 
-void importPresets(QWidget *parent)
+void importPresets(QWidget *parent, Project *project)
 {
     QWidget *dlgParent = dialogParent(parent);
     auto *store = PresetStore::instance();
-    if (!store || !store->project()) {
+    project = targetProject(project);
+    if (!store || !project) {
         Dialogs::showInformation(dlgParent,
                                  QStringLiteral("Argument Presets"),
                                  QStringLiteral("Open a project first, then use Import from "
@@ -137,7 +149,7 @@ void importPresets(QWidget *parent)
 
     const QString path = QFileDialog::getOpenFileName(dlgParent,
                                                       QStringLiteral("Import Presets"),
-                                                      defaultPresetsDirectory(),
+                                                      defaultImportDirectory(project),
                                                       presetsFileFilter());
     if (path.isEmpty())
         return;
@@ -179,7 +191,7 @@ void importPresets(QWidget *parent)
 
     // Fresh ids only (mergeImportedPresets ignores JSON ids) so Delete cannot
     // remove an existing preset that shared a colliding file id.
-    const int added = store->mergeImportedPresets(imported);
+    const int added = store->mergeImportedPresets(project, imported);
     if (added == 0) {
         Dialogs::showWarning(dlgParent,
                              QStringLiteral("Argument Presets"),
