@@ -17,7 +17,7 @@ Push a tag `v<ARGPRESETS_VERSION>` (for the default, `v21.0.0`). The release job
 
 ## Tests
 
-On the `linux_x64` matrix entry, after the package build, CI configures a separate `build-tests` tree with `-DWITH_TESTS=ON` against the downloaded Qt and Qt Creator dev package, builds `tst_argpresets`, and runs `ctest`. Those tests are `QTEST_APPLESS_MAIN`.
+On the `linux_x64` matrix entry, after the package build, CI configures a separate `build-tests` tree with `-DWITH_TESTS=ON` against the downloaded Qt and Qt Creator dev package, builds `tst_argpresets` and `tst_argquoting`, and runs `ctest`. `tst_argpresets` is `QTEST_APPLESS_MAIN`. `tst_argquoting` links Qt Creator's `Utils` library and checks template quoting against Qt Creator's own argument splitter, with both Windows and Unix rules.
 
 ## Notes
 

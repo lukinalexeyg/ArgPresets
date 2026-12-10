@@ -88,7 +88,10 @@ private slots:
     void defaultWithEquals();
     void invalidNamesStayLiteral();
     void quoteArgument();
+    void quoteArgumentUnix();
     void expandQuoted();
+    void expandAlreadyQuoted();
+    void expandAlreadyQuotedUnix();
 
     void jsonRoundTrip();
     void jsonRoundTripEmpty();
@@ -283,23 +286,53 @@ void tst_ArgPresets::invalidNamesStayLiteral()
 
 void tst_ArgPresets::quoteArgument()
 {
-    QCOMPARE(TemplateEngine::quoteArgument(QString()), QString());
-    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral("plain")), QStringLiteral("plain"));
-    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral(R"(C:\dir\)")),
-             QStringLiteral(R"(C:\dir\)"));
-    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral("a b")), QStringLiteral(R"("a b")"));
-    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral(R"(C:\Program Files\x)")),
-             QStringLiteral(R"("C:\Program Files\x")"));
-    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral("a\tb")), QStringLiteral("\"a\tb\""));
-    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral(R"(say "hi")")),
-             QStringLiteral(R"("say \"hi\"")"));
-    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral(R"(x"y)")), QStringLiteral(R"("x\"y")"));
+    const auto win = [](const QString &value) {
+        return TemplateEngine::quoteArgument(value, TemplateEngine::Quoting::Windows);
+    };
+    QCOMPARE(win(QString()), QString());
+    QCOMPARE(win(QStringLiteral("plain")), QStringLiteral("plain"));
+    QCOMPARE(win(QStringLiteral(R"(C:\dir\)")), QStringLiteral(R"(C:\dir\)"));
+    QCOMPARE(win(QStringLiteral("a b")), QStringLiteral(R"("a b")"));
+    QCOMPARE(win(QStringLiteral(R"(C:\Program Files\x)")), QStringLiteral(R"("C:\Program Files\x")"));
+    QCOMPARE(win(QStringLiteral("a\tb")), QStringLiteral("\"a\tb\""));
+    QCOMPARE(win(QStringLiteral(R"(say "hi")")), QStringLiteral(R"("say \"hi\"")"));
+    QCOMPARE(win(QStringLiteral(R"(x"y)")), QStringLiteral(R"("x\"y")"));
     // Trailing backslashes are doubled so they do not escape the closing quote.
-    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral(R"(C:\My Dir\)")),
-             QStringLiteral(R"("C:\My Dir\\")"));
+    QCOMPARE(win(QStringLiteral(R"(C:\My Dir\)")), QStringLiteral(R"("C:\My Dir\\")"));
     // Backslashes preceding an embedded quote are doubled, plus one for the quote.
-    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral(R"(a\"b)")),
-             QStringLiteral(R"("a\\\"b")"));
+    QCOMPARE(win(QStringLiteral(R"(a\"b)")), QStringLiteral(R"("a\\\"b")"));
+    // cmd operators and the ^ escape are quoted; Unix-only specials are not.
+    QCOMPARE(win(QStringLiteral("a&b")), QStringLiteral(R"("a&b")"));
+    QCOMPARE(win(QStringLiteral("p|w")), QStringLiteral(R"("p|w")"));
+    QCOMPARE(win(QStringLiteral("x^y")), QStringLiteral(R"("x^y")"));
+    QCOMPARE(win(QStringLiteral("f(1)")), QStringLiteral("\"f(1)\""));
+    QCOMPARE(win(QStringLiteral("$HOME")), QStringLiteral("$HOME"));
+    QCOMPARE(win(QStringLiteral("it's")), QStringLiteral("it's"));
+
+    QCOMPARE(TemplateEngine::quoteArgument(QStringLiteral("a b"), TemplateEngine::Quoting::None),
+             QStringLiteral("a b"));
+}
+
+void tst_ArgPresets::quoteArgumentUnix()
+{
+    const auto quoteUnix = [](const QString &value) {
+        return TemplateEngine::quoteArgument(value, TemplateEngine::Quoting::Unix);
+    };
+    QCOMPARE(quoteUnix(QString()), QString());
+    QCOMPARE(quoteUnix(QStringLiteral("plain")), QStringLiteral("plain"));
+    QCOMPARE(quoteUnix(QStringLiteral("/usr/bin/x")), QStringLiteral("/usr/bin/x"));
+    QCOMPARE(quoteUnix(QStringLiteral("--k=v")), QStringLiteral("--k=v"));
+    QCOMPARE(quoteUnix(QStringLiteral("/home/user/my dir")), QStringLiteral("'/home/user/my dir'"));
+    QCOMPARE(quoteUnix(QStringLiteral("a\\b")), QStringLiteral("'a\\b'"));
+    QCOMPARE(quoteUnix(QStringLiteral("it's")), QStringLiteral("'it'\\''s'"));
+    QCOMPARE(quoteUnix(QStringLiteral("say \"hi\"")), QStringLiteral("'say \"hi\"'"));
+    QCOMPARE(quoteUnix(QStringLiteral("$HOME")), QStringLiteral("'$HOME'"));
+    QCOMPARE(quoteUnix(QStringLiteral("a;b")), QStringLiteral("'a;b'"));
+    QCOMPARE(quoteUnix(QStringLiteral("a*b")), QStringLiteral("'a*b'"));
+    QCOMPARE(quoteUnix(QStringLiteral("~/x")), QStringLiteral("'~/x'"));
+    QCOMPARE(quoteUnix(QStringLiteral("p@ss|w0rd")), QStringLiteral("'p@ss|w0rd'"));
+    // Trailing backslash needs no special handling inside single quotes.
+    QCOMPARE(quoteUnix(QStringLiteral("C:\\My Dir\\")), QStringLiteral("'C:\\My Dir\\'"));
 }
 
 void tst_ArgPresets::expandQuoted()
@@ -307,10 +340,69 @@ void tst_ArgPresets::expandQuoted()
     const QString pattern = QStringLiteral("--p {path} --n {name=my app} --e {empty} {?--f}");
     const QMap<QString, QString> values{{QStringLiteral("path"), QStringLiteral(R"(C:\Program Files\x)")},
                                         {QStringLiteral("empty"), QString()}};
-    QCOMPARE(TemplateEngine::expand(pattern, values, {QStringLiteral("--f")}, true),
+    QCOMPARE(TemplateEngine::expand(pattern, values, {QStringLiteral("--f")},
+                                    TemplateEngine::Quoting::Windows),
              QStringLiteral(R"(--p "C:\Program Files\x" --n "my app" --e  --f)"));
+    QCOMPARE(TemplateEngine::expand(pattern, values, {QStringLiteral("--f")},
+                                    TemplateEngine::Quoting::Unix),
+             QStringLiteral("--p 'C:\\Program Files\\x' --n 'my app' --e  --f"));
     QCOMPARE(TemplateEngine::expand(pattern, values, {QStringLiteral("--f")}),
              QStringLiteral(R"(--p C:\Program Files\x --n my app --e  --f)"));
+}
+
+void tst_ArgPresets::expandAlreadyQuoted()
+{
+    const QMap<QString, QString> values{{QStringLiteral("path"), QStringLiteral(R"(C:\Program Files\x)")},
+                                        {QStringLiteral("dir"), QStringLiteral(R"(C:\My Dir\)")},
+                                        {QStringLiteral("msg"), QStringLiteral(R"(say "hi")")},
+                                        {QStringLiteral("a"), QStringLiteral("one two")},
+                                        {QStringLiteral("b"), QStringLiteral("three")}};
+    const auto expand = [&values](const QString &pattern) {
+        return TemplateEngine::expand(pattern, values, {}, TemplateEngine::Quoting::Windows);
+    };
+
+    // The pattern's own quotes are kept and not doubled.
+    QCOMPARE(expand(QStringLiteral(R"(--p "{path}")")),
+             QStringLiteral(R"(--p "C:\Program Files\x")"));
+    QCOMPARE(expand(QStringLiteral(R"(--p="{path}")")),
+             QStringLiteral(R"(--p="C:\Program Files\x")"));
+    // Inside quotes, embedded quotes are still escaped.
+    QCOMPARE(expand(QStringLiteral(R"(--m "{msg}")")), QStringLiteral(R"(--m "say \"hi\"")"));
+    // Trailing backslashes are doubled only right before the closing quote.
+    QCOMPARE(expand(QStringLiteral(R"("{dir}")")), QStringLiteral(R"("C:\My Dir\\")"));
+    QCOMPARE(expand(QStringLiteral(R"("{dir}sub")")), QStringLiteral(R"("C:\My Dir\sub")"));
+    // Several placeholders in one quoted string.
+    QCOMPARE(expand(QStringLiteral(R"("{a} {b}" {a})")),
+             QStringLiteral(R"("one two three" "one two")"));
+    // Quoting state resets after the closing quote; escaped quotes do not toggle it.
+    QCOMPARE(expand(QStringLiteral(R"("x" {a})")), QStringLiteral(R"("x" "one two")"));
+    QCOMPARE(expand(QStringLiteral(R"(\"{a})")), QStringLiteral(R"(\""one two")"));
+}
+
+void tst_ArgPresets::expandAlreadyQuotedUnix()
+{
+    const QMap<QString, QString> values{{QStringLiteral("path"), QStringLiteral("/home/u/my dir")},
+                                        {QStringLiteral("msg"), QStringLiteral(R"(say "hi" $USER `id` \n)")},
+                                        {QStringLiteral("q"), QStringLiteral("it's")},
+                                        {QStringLiteral("a"), QStringLiteral("one two")}};
+    const auto expand = [&values](const QString &pattern) {
+        return TemplateEngine::expand(pattern, values, {}, TemplateEngine::Quoting::Unix);
+    };
+
+    QCOMPARE(expand(QStringLiteral(R"(--p "{path}")")), QStringLiteral(R"(--p "/home/u/my dir")"));
+    QCOMPARE(expand(QStringLiteral("--p '{path}'")), QStringLiteral("--p '/home/u/my dir'"));
+    // Inside "...": \ " $ and ` are escaped, nothing else.
+    QCOMPARE(expand(QStringLiteral(R"(--m "{msg}")")),
+             QStringLiteral(R"(--m "say \"hi\" \$USER \`id\` \\n")"));
+    // Inside '...': only ' needs the '\'' sequence.
+    QCOMPARE(expand(QStringLiteral("--q '{q}'")), QStringLiteral("--q 'it'\\''s'"));
+    QCOMPARE(expand(QStringLiteral("--q \"{q}\"")), QStringLiteral("--q \"it's\""));
+    // An apostrophe inside "..." does not open single quotes; \" does not close "...".
+    QCOMPARE(expand(QStringLiteral("\"it's {a}\" {a}")),
+             QStringLiteral("\"it's one two\" 'one two'"));
+    QCOMPARE(expand(QStringLiteral("\"a\\\" {a}\"")), QStringLiteral("\"a\\\" one two\""));
+    // An escaped quote outside quotes is literal.
+    QCOMPARE(expand(QStringLiteral("\\'{a}")), QStringLiteral("\\''one two'"));
 }
 
 void tst_ArgPresets::jsonRoundTrip()

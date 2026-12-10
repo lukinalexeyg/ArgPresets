@@ -53,7 +53,12 @@ A template is a pattern, not a ready-made argument line. **Use template** opens 
 - `{?--flag}` — checkbox; inserts `--flag` when checked
 - names containing `password` / `passwd` / `secret` / `token` use a password echo mode with an eye toggle
 - a name used more than once shows a single field (first occurrence; a later default fills in if the first has none) and every occurrence is replaced
-- text values that contain whitespace or a `"` are wrapped in double quotes, with `\"` for embedded quotes (and backslashes before a quote doubled); e.g. `C:\Program Files\x` becomes `"C:\Program Files\x"`. Other values are inserted unchanged. Flags are inserted as-is, so quote them yourself inside the flag if needed. If a pattern already quotes a placeholder (`"{path}"`), do not rely on automatic quoting for values with spaces.
+- text values are quoted with the rules of the run configuration's device OS (the OS Qt Creator uses to split the Arguments line), so each value reaches the program unchanged:
+  - Windows: values with whitespace, `"` or a cmd operator (`& | < > ( ) ^`) are wrapped in double quotes, with `\"` for embedded quotes (and backslashes before a quote doubled); e.g. `C:\Program Files\x` becomes `"C:\Program Files\x"`.
+  - Linux / macOS: values with whitespace, quotes, `\` or shell syntax (`$ ; & | * ? ~` …) are wrapped in single quotes, with `'\''` for an embedded `'`; e.g. `it's me` becomes `'it'\''s me'`.
+  - Other values are inserted unchanged. Flags are inserted as-is, so quote them yourself inside the flag if needed.
+  - If the pattern already puts a placeholder inside quotes (`"{path}"`, `--out="{dir}/log"`, and on Linux / macOS also `'{path}'`), those quotes are kept and the value is only escaped for them, so the quotes are not doubled.
+  - `%` is still expanded by Qt Creator on Windows, as in a manually typed Arguments field.
 - invalid names such as `{1abc}` stay literal text
 
 ## Prerequisites
@@ -97,7 +102,7 @@ The plugin library is:
 
 CMake also defines a **RunQtCreator** target that starts that Creator with `-pluginpath` pointing at the plugin output directory.
 
-Optional unit tests (they do not load Qt Creator):
+Optional unit tests (they do not start Qt Creator). `tst_argpresets` needs only Qt Core. `tst_argquoting` links Qt Creator's `Utils` library and checks that every template value survives Qt Creator's own argument splitting with Windows and Unix rules:
 
 ```bat
 cmake -S . -B build -DWITH_TESTS=ON ...
@@ -149,4 +154,4 @@ If the plugin does not load: kit mismatch (Qt version / MSVC vs MinGW / Debug vs
 
 ## Continuous integration
 
-[`.github/workflows/build_cmake.yml`](.github/workflows/build_cmake.yml) builds the installable `.7z` archives for Windows, Linux, and macOS on every push and pull request. Archive names use the plugin version: `ArgPresets-<ARGPRESETS_VERSION>-<platform>.7z` (default `21.0.0`). The Linux x64 job also configures with `-DWITH_TESTS=ON` and runs `ctest`. Tag `v<ARGPRESETS_VERSION>` (default `v21.0.0`) publishes those archives as a GitHub release. They are the files the extension registry links to.
+[`.github/workflows/build_cmake.yml`](.github/workflows/build_cmake.yml) builds the installable `.7z` archives for Windows, Linux, and macOS on every push and pull request. Archive names use the plugin version: `ArgPresets-<ARGPRESETS_VERSION>-<platform>.7z` (default `21.0.0`). The Linux x64 job also configures with `-DWITH_TESTS=ON` and runs `ctest` (both test executables). Tag `v<ARGPRESETS_VERSION>` (default `v21.0.0`) publishes those archives as a GitHub release. They are the files the extension registry links to.

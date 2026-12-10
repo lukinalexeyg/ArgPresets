@@ -9,9 +9,14 @@
 #include <coreplugin/icore.h>
 #include <coreplugin/modemanager.h>
 
+#include <projectexplorer/devicesupport/devicekitaspects.h>
+#include <projectexplorer/devicesupport/idevice.h>
 #include <projectexplorer/project.h>
 #include <projectexplorer/projectexplorer.h>
 #include <projectexplorer/projectexplorerconstants.h>
+#include <projectexplorer/runconfiguration.h>
+
+#include <utils/hostosinfo.h>
 
 #include <QFile>
 #include <QFileDialog>
@@ -64,7 +69,21 @@ static QString defaultExportPath()
     return dir + QLatin1Char('/') + name;
 }
 
-bool pickAndFillTemplate(QString *outArguments, QWidget *parent, Project *project)
+TemplateEngine::Quoting quotingFor(const RunConfiguration *runConfiguration)
+{
+    Utils::OsType osType = Utils::HostOsInfo::hostOs();
+    if (runConfiguration) {
+        if (const IDeviceConstPtr device = RunDeviceKitAspect::device(runConfiguration->kit()))
+            osType = device->osType();
+    }
+    return osType == Utils::OsTypeWindows ? TemplateEngine::Quoting::Windows
+                                          : TemplateEngine::Quoting::Unix;
+}
+
+bool pickAndFillTemplate(QString *outArguments,
+                         QWidget *parent,
+                         Project *project,
+                         TemplateEngine::Quoting quoting)
 {
     if (!outArguments)
         return false;
@@ -74,7 +93,7 @@ bool pickAndFillTemplate(QString *outArguments, QWidget *parent, Project *projec
         return false;
 
     ProjectPresets *presets = store->presetsFor(targetProject(project));
-    TemplateFlowDialog dialog(store->templates(), presets, dialogParent(parent));
+    TemplateFlowDialog dialog(store->templates(), presets, quoting, dialogParent(parent));
     if (!dialog.run())
         return false;
 
@@ -182,6 +201,14 @@ void importPresets(QWidget *parent, Project *project)
                              QStringLiteral("Could not read presets from \"%1\".").arg(path));
         return;
     }
+    if (file.size() > kMaxImportFileSize) {
+        Dialogs::showWarning(dlgParent,
+                             QStringLiteral("Argument Presets"),
+                             QStringLiteral("The selected file is larger than %1 MB and is not a "
+                                            "presets export. No presets were imported.")
+                                 .arg(kMaxImportFileSize / (1024 * 1024)));
+        return;
+    }
 
     const QByteArray data = file.readAll();
     if (data.trimmed().isEmpty()) {
@@ -198,14 +225,6 @@ void importPresets(QWidget *parent, Project *project)
                              QStringLiteral("Argument Presets"),
                              QStringLiteral("The selected file is not valid presets JSON. "
                                     "No presets were imported."));
-        return;
-    }
-    if (file.size() > kMaxImportFileSize) {
-        Dialogs::showWarning(dlgParent,
-                             QStringLiteral("Argument Presets"),
-                             QStringLiteral("The selected file is larger than %1 MB and is not a "
-                                            "presets export. No presets were imported.")
-                                 .arg(kMaxImportFileSize / (1024 * 1024)));
         return;
     }
 

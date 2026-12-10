@@ -1,6 +1,7 @@
 #pragma once
 
 #include "preset.h"
+#include "templateengine.h"
 
 #include <QDialog>
 #include <QMap>
@@ -30,7 +31,11 @@ class TemplateFlowDialog final : public QDialog
 
 public:
     // presets may be null (no project): "save as preset" name checks are then skipped.
-    TemplateFlowDialog(TemplateStore *templates, ProjectPresets *presets, QWidget *parent = nullptr);
+    // quoting follows the OS that will split the resulting Arguments line.
+    TemplateFlowDialog(TemplateStore *templates,
+                       ProjectPresets *presets,
+                       TemplateEngine::Quoting quoting,
+                       QWidget *parent = nullptr);
 
     // Empty store → Edit → Fill (skip Browse). Otherwise starts on Browse.
     bool run();
@@ -66,6 +71,7 @@ private:
 
     QPointer<TemplateStore> m_templates;
     QPointer<ProjectPresets> m_presets;
+    TemplateEngine::Quoting m_quoting = TemplateEngine::Quoting::None;
     QStackedWidget *m_stack = nullptr;
 
     // Browse

@@ -310,7 +310,7 @@ jobs:
         endif()
 
         execute_process(
-          COMMAND ${CMAKE_COMMAND} --build "$ENV{GITHUB_WORKSPACE}/build-tests" --target tst_argpresets
+          COMMAND ${CMAKE_COMMAND} --build "$ENV{GITHUB_WORKSPACE}/build-tests" --target tst_argpresets tst_argquoting
           RESULT_VARIABLE result
           OUTPUT_VARIABLE command_log
           ERROR_VARIABLE command_err

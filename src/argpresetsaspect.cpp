@@ -729,7 +729,8 @@ void ArgPresetsAspect::useSelectedTemplate()
     }
 
     QString arguments;
-    if (!Actions::pickAndFillTemplate(&arguments, parent, project()))
+    const auto *rc = qobject_cast<const RunConfiguration *>(container());
+    if (!Actions::pickAndFillTemplate(&arguments, parent, project(), Actions::quotingFor(rc)))
         return;
     args->setArguments(arguments);
 }

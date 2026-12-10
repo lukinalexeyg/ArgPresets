@@ -70,10 +70,12 @@ QPlainTextEdit *makePatternEdit(QWidget *parent, const QString &text)
 
 TemplateFlowDialog::TemplateFlowDialog(TemplateStore *templates,
                                        ProjectPresets *presets,
+                                       TemplateEngine::Quoting quoting,
                                        QWidget *parent)
     : QDialog(parent)
     , m_templates(templates)
     , m_presets(presets)
+    , m_quoting(quoting)
 {
     setWindowTitle(QStringLiteral("Use Template"));
     setModal(true);
@@ -146,7 +148,7 @@ TemplateFlowDialog::TemplateFlowDialog(TemplateStore *templates,
     m_patternEdit = makePatternEdit(m_editPage, {});
     editLayout->addWidget(m_patternEdit, 1);
     auto *editHint = new QLabel(
-        QStringLiteral("{name}, {name=default}, {?--flag}. Repeated names share one field. Values with spaces or quotes are quoted automatically. Names containing password/passwd/secret/token are masked."),
+        QStringLiteral("{name}, {name=default}, {?--flag}. Repeated names share one field. Values with spaces or special characters are quoted for the run device's OS, unless the pattern already quotes them (\"{path}\"). Names containing password/passwd/secret/token are masked."),
         m_editPage);
     editHint->setWordWrap(true);
     editLayout->addWidget(editHint);
@@ -245,7 +247,7 @@ QString TemplateFlowDialog::resultArguments() const
         if (it.value()->isChecked())
             flags.insert(it.key());
     }
-    return TemplateEngine::expand(m_fillPattern, values, flags, true);
+    return TemplateEngine::expand(m_fillPattern, values, flags, m_quoting);
 }
 
 bool TemplateFlowDialog::saveAsPresetRequested() const

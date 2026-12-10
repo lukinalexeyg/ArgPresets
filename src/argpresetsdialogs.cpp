@@ -353,8 +353,11 @@ static QString helpHtml()
             + QStringLiteral("</li><li>")
             + QStringLiteral("A name used more than once gets a single field and is replaced everywhere.")
             + QStringLiteral("</li><li>")
-            + QStringLiteral("Text values containing spaces or double quotes are wrapped in double quotes "
-                     "automatically (embedded quotes become \\\"). Other values and flags are inserted unchanged.")
+            + QStringLiteral("Text values are quoted automatically for the OS of the run device: "
+                     "double quotes on Windows (embedded quotes become \\\"), single quotes on Linux and macOS. "
+                     "Values without spaces or special characters, and flags, are inserted unchanged. "
+                     "If the pattern already quotes a placeholder (\"{path}\"), its quotes are kept and the "
+                     "value is only escaped.")
             + QStringLiteral("</li></ul>");
     html += QStringLiteral("<h3>") + QStringLiteral("Export / Import") + QStringLiteral("</h3>");
     html += QStringLiteral("<p>")
