@@ -21,4 +21,4 @@ On the `linux_x64` matrix entry, after the package build, CI configures a separa
 
 ## Notes
 
-`lukka/get-cmake` is pinned to `v3.29.6`, the CMake version in `CMAKE_VERSION`. `--no-sbom` is passed to Qt Creator's `build_plugin.py`. This plugin does not ship Qt's SBOM license set, and the registry only needs the plugin library inside the `.7z`.
+`lukka/get-cmake` is pinned to `v4.5.1`; it installs the CMake version in `CMAKE_VERSION`. Older action releases (for example `v3.29.6`) have no `win32-arm64` entry in their catalog, so the Windows arm64 job fails there. `--no-sbom` is passed to Qt Creator's `build_plugin.py`. This plugin does not ship Qt's SBOM license set, and the registry only needs the plugin library inside the `.7z`.
